@@ -94,7 +94,10 @@ export async function importCalendar(ics: string) {
   return db.transaction('rw', db.flights, async () => {
     const existing = await db.flights.toArray()
     let saved = 0
-    for (const f of flights) {
+    for (const next of flights) {
+      // Angaben zum Dienst stammen nicht aus dem Kalender und bleiben erhalten.
+      const ftl = existing.find(e => e.id === next.id)?.ftl
+      const f = ftl ? { ...next, ftl } : next
       if (existing.some(e => same(e, f) && (e.deleted || !e.draft))) continue
       const old = existing.find(e => e.id === f.id)
       if (old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify(f)) continue

@@ -1,11 +1,12 @@
-import { blockTime, type Flight } from './model'
+import { blockTime, type Flight, type FtlRules } from './model'
 import { zoneOf, type Airports } from './night'
 
 /*
- * Grenzen nach Verordnung (EU) Nr. 965/2012, Teilabschnitt FTL, für nicht verstärkte Besatzungen:
+ * Grenzen nach Verordnung (EU) Nr. 965/2012, Teilabschnitt FTL, und CS-FTL.1 für die Flugbesatzung:
  * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe,
- * ORO.FTL.225 und CS FTL.1.225 Standby.
- * Nicht enthalten: Verlängerungen, geteilter Dienst, Kommandantenentscheidung, Zeitzonenruhe, 36-Stunden-Ruhe,
+ * ORO.FTL.225 und CS FTL.1.225 Standby,
+ * CS FTL.1.205 (c) verstärkte Besatzung, CS FTL.1.235 (b) Zeitzonen, ORO.FTL.205 (f) Kommandantenentscheidung.
+ * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, belastende Dienstfolgen, 36-Stunden-Ruhe,
  * höchstens 18 h wach bei Standby mit Abruf.
  * Kumulative Zeiträume zählen in UTC-Tagen.
  */
@@ -29,7 +30,13 @@ export interface Duty {
   fdp?: number // Minuten
   fdpEnd?: number
   maxFdp?: number
+  extraPilots: 0 | 1 | 2 // aus der Crew-Liste oder von Hand
+  inFlightRest: boolean // FDP mit Ruhe an Bord verlängert
+  discretionMax?: number // höchste FDP mit Kommandantenentscheidung
+  acclimatised?: 'B' | 'D' | 'X'
+  reportLocal?: number // Referenzzeit in Minuten seit Mitternacht
   requiredRest: number // Mindestruhe nach diesem Dienst
+  restBasis: string[] // Gründe, wenn mehr als die Grundregel gilt
   actualRest?: number // Ruhe bis zum nächsten Dienst
 }
 
@@ -47,14 +54,14 @@ export const maxStandby = 16 * 60
 export function buildDuties(entries: Flight[], options: DutyOptions): Duty[] {
   const now = options.now ?? Date.now()
   const duties: Duty[] = []
-  const add = (duty: Omit<Duty, 'requiredRest'>) => {
+  const add = (duty: Omit<Duty, 'requiredRest' | 'restBasis' | 'extraPilots' | 'inFlightRest'>) => {
     const last = duties.at(-1)
     // Standby endet, sobald der Dienst angetreten wird (CS FTL.1.225 (b)).
     if (last && isStandby(last) && !isStandby(duty) && duty.start <= last.end) {
       last.end = duty.start
       duty.calledFrom = last
     }
-    duties.push({ ...duty, requiredRest: 0 })
+    duties.push({ ...duty, requiredRest: 0, restBasis: [], extraPilots: 0, inFlightRest: false })
   }
   const sorted = entries.filter(f => f.date && f.off && f.on).map(f => {
     const off = time(f.date, f.off)
@@ -108,6 +115,12 @@ function utcOffset(zone: string, at: number) {
   return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - at) / MINUTE)
 }
 
+/** Zeitunterschied in Minuten von `from` nach `to`, nach Osten positiv, höchstens 12 h. */
+function timeDifference(from: string, to: string, at: number) {
+  const d = utcOffset(to, at) - utcOffset(from, at)
+  return d > 720 ? d - 1440 : d < -720 ? d + 1440 : d
+}
+
 /** ORO.FTL.205 (b), Tabelle 2. `start` ist die Referenzzeit in Minuten seit Mitternacht. */
 export function maxFdpAcclimatised(start: number, sectors: number) {
   let max = 660
@@ -128,16 +141,34 @@ export function acclimatisation(differenceMinutes: number, elapsedHours: number)
 }
 
 /**
- * CS FTL.1.225: Abruf aus dem Standby kürzt die FDP um die Zeit über 6 h, am Flughafen über 4 h (zusammen höchstens 16 h).
+ * CS FTL.1.225: Abruf aus dem Standby kürzt die FDP um die Zeit über 6 h (8 h mit Ruhe an Bord), am Flughafen über 4 h (zusammen höchstens 16 h).
  * Dass 23 bis 7 Uhr vor dem Anruf nicht zählt, bleibt außen vor, weil der Anruf nicht erfasst wird. Das Ergebnis ist
  * dann strenger als nötig.
  */
-export function afterStandby(max: number, standby?: Pick<Duty, 'kind' | 'start' | 'end'>) {
+export function afterStandby(max: number, standby?: Pick<Duty, 'kind' | 'start' | 'end'>, inFlightRest = false) {
   if (!standby) return max
   const minutes = (standby.end - standby.start) / MINUTE
   return standby.kind === 'airport'
     ? Math.min(max - Math.max(0, minutes - 240), 960 - minutes)
-    : max - Math.max(0, minutes - 360)
+    : max - Math.max(0, minutes - (inFlightRest ? 480 : 360))
+}
+
+/** CS FTL.1.205 (c): höchste FDP mit Ruhe an Bord. Über 3 Strecken ist die Verlängerung nicht erlaubt. */
+export function maxFdpInFlightRest(extraPilots: 1 | 2, facility: 1 | 2 | 3, sectors: number, longestSector: number) {
+  if (sectors > 3) return undefined
+  return (17 - facility + (extraPilots - 1) + (sectors <= 2 && longestSector > 540 ? 1 : 0)) * 60
+}
+
+/** ORO.FTL.205 (f): höchstens 2 h länger, mit verstärkter Besatzung 3 h. */
+export const discretion = (augmented: boolean) => augmented ? 180 : 120
+
+export const rulesOf = (d: Duty): FtlRules => d.flights[0]?.ftl ?? {}
+
+/** Zusätzliche Piloten laut Crew-Liste. */
+function extraPilots(flights: Flight[]): 0 | 1 | 2 {
+  const count = Math.max(0, ...flights.map(f =>
+    (f.crew ?? '').split('\n').filter(l => /^(CP|FO|SO|SF|CR|RC|RP) /.test(l.trim())).length))
+  return count >= 4 ? 2 : count === 3 ? 1 : 0
 }
 
 function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
@@ -154,14 +185,22 @@ function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
     zone ??= local
     since ??= duty.start
     const clock = (z: string) => ((((duty.start / MINUTE + utcOffset(z, duty.start)) % 1440) + 1440) % 1440)
-    let difference = Math.abs(utcOffset(zone, duty.start) - utcOffset(local, duty.start))
-    if (difference > 720) difference = 1440 - difference
+    const difference = Math.abs(timeDifference(zone, local, duty.start))
     const state = difference <= 120 ? 'home' : acclimatisation(difference, (duty.start - since) / HOUR)
     if (state === 'home') since = duty.start
     if (state === 'D') { zone = local; since = duty.start }
     const sectors = duty.flights.length
-    const max = state === 'X' ? maxFdpUnknown(sectors) : maxFdpAcclimatised(clock(state === 'B' ? zone : local), sectors)
-    duty.maxFdp = afterStandby(max, duty.calledFrom)
+    duty.acclimatised = state === 'home' ? 'B' : state
+    duty.reportLocal = clock(state === 'X' || state === 'D' ? local : zone)
+    const basic = state === 'X' ? maxFdpUnknown(sectors) : maxFdpAcclimatised(duty.reportLocal, sectors)
+    const rules = rulesOf(duty)
+    duty.extraPilots = duty.flights[0].ftl ? rules.extraPilots ?? 0 : extraPilots(duty.flights)
+    const longest = Math.max(...duty.flights.map(f => blockTime(f.off, f.on) ?? 0))
+    const extended = duty.extraPilots && rules.facility
+      ? maxFdpInFlightRest(duty.extraPilots, rules.facility, sectors, longest) : undefined
+    duty.inFlightRest = extended !== undefined && extended > basic
+    duty.maxFdp = afterStandby(duty.inFlightRest ? extended! : basic, duty.calledFrom, duty.inFlightRest)
+    duty.discretionMax = duty.maxFdp + discretion(duty.extraPilots > 0)
   }
 }
 
@@ -170,16 +209,87 @@ function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
 /** Anteil an der Dienstzeit: Standby außerhalb des Flughafens zählt zu 25 %. */
 const share = (d: Duty) => d.kind === 'standby' ? 0.25 : 1
 
-/** Mindestruhe nach jedem Dienst: so lang wie der Dienst, zu Hause mindestens 12 h, auswärts 10 h. */
-function addRest(duties: Duty[], { homeBase }: DutyOptions) {
+/** CS FTL.1.235 (b) (3) (i): örtliche Nächte zu Hause nach einer Rotation ab 4 h Zeitunterschied. */
+export function nightsAtHome(differenceMinutes: number, elapsedHours: number) {
+  if (differenceMinutes < 240) return 0
+  const column = elapsedHours < 48 ? 0 : elapsedHours < 72 ? 1 : elapsedHours < 96 ? 2 : 3
+  return (differenceMinutes <= 360 ? [2, 2, 3, 3] : differenceMinutes <= 540 ? [2, 3, 3, 4] : [2, 3, 4, 5])[column]
+}
+
+/** Zeitpunkt, zu dem `count` örtliche Nächte erreicht sind: je 8 h zwischen 22 und 8 Uhr (ORO.FTL.105). */
+export function afterLocalNights(from: number, count: number, zone: string) {
+  const local = from + utcOffset(zone, from) * MINUTE
+  let at = local
+  for (let day = Math.floor(local / DAY) - 1, nights = 0; nights < count; day++) {
+    const start = Math.max(local, day * DAY + 22 * HOUR)
+    if (start > day * DAY + 24 * HOUR) continue
+    at = start + 8 * HOUR
+    nights++
+  }
+  const guess = at - utcOffset(zone, from) * MINUTE
+  return at - utcOffset(zone, guess) * MINUTE
+}
+
+interface Rotation { start: number; difference: number } // difference: größter Zeitunterschied, nach Osten positiv
+
+/** Rotationen von der Home base bis zur Rückkehr, abgelegt unter dem Dienst, mit dem sie enden. */
+function rotations(duties: Duty[], homeBase: string, airports: Airports | undefined) {
+  const home = zoneOf(homeBase, airports)
+  const byLastDuty = new Map<Duty, Rotation>()
+  let current: Rotation | undefined
+  if (home)
+    for (const duty of duties) {
+      if (!duty.flights.length) continue
+      if (duty.flights[0].dep === homeBase) current = { start: duty.start, difference: 0 }
+      const place = duty.flights.at(-1)!.arr
+      if (!current) continue
+      if (place === homeBase) { byLastDuty.set(duty, current); current = undefined; continue }
+      const zone = zoneOf(place, airports)
+      const difference = zone ? timeDifference(home, zone, duty.end) : 0
+      if (Math.abs(difference) > Math.abs(current.difference)) current.difference = difference
+    }
+  return { home, byLastDuty }
+}
+
+const hours = (minutes: number) => `${Math.round(minutes / 6) / 10} h`
+
+/**
+ * Mindestruhe nach jedem Dienst. Grundregel: so lang wie der Dienst, zu Hause mindestens 12 h, auswärts 10 h.
+ * Dazu kommen Ruhe an Bord, Zeitunterschied und Kommandantenentscheidung.
+ */
+function addRest(duties: Duty[], { homeBase, airports }: DutyOptions) {
   let place = homeBase
+  const { home, byLastDuty } = rotations(duties, homeBase ?? '', airports)
+  const trips = [...byLastDuty]
   duties.forEach((duty, i) => {
     place = duty.flights.at(-1)?.arr ?? place
     const away = Boolean(homeBase && place !== homeBase)
     const counted = [duty, duty.calledFrom].reduce((n, d) => n + (d ? ((d.end - d.start) / MINUTE) * share(d) : 0), 0)
     duty.requiredRest = Math.max(counted, away ? 600 : 720)
-    const next = duties[i + 1]
-    if (next && next.calledFrom !== duty) duty.actualRest = Math.max(0, (next.start - duty.end) / MINUTE)
+    const raise = (minutes: number, reason: string) => {
+      if (minutes > duty.requiredRest) { duty.requiredRest = minutes; duty.restBasis = [reason] }
+    }
+    if (duty.inFlightRest) raise(840, 'At least 14:00 after in-flight rest.')
+    if (away && duty.flights.length) {
+      const [from, to] = [zoneOf(duty.flights[0].dep, airports), zoneOf(place, airports)]
+      const difference = from && to ? Math.abs(timeDifference(from, to, duty.end)) : 0
+      if (difference >= 240) raise(840, `At least 14:00 away from home base, ${hours(difference)} time difference.`)
+    }
+    const at = trips.findIndex(([last]) => last === duty)
+    if (home && at >= 0) {
+      const { start, difference } = trips[at][1]
+      const next = trips[at + 1]?.[1]
+      const nights = nightsAtHome(Math.abs(difference), (duty.end - start) / HOUR)
+      // Wechsel der Richtung zwischen zwei Rotationen ab je 4 h (EASA FAQ 47651).
+      const turn = next && difference * next.difference < 0 &&
+        Math.min(Math.abs(difference), Math.abs(next.difference)) >= 240
+      const count = turn ? Math.max(nights, 3) : nights
+      if (count) raise((afterLocalNights(duty.end, count, home) - duty.end) / MINUTE,
+        `${count} local nights at home base${turn && nights < 3 ? ' between eastward and westward rotations' : `, ${hours(Math.abs(difference))} time difference`}.`)
+    }
+    if (rulesOf(duty).reducedRest) { duty.requiredRest = 600; duty.restBasis = ['Reduced to 10:00 by commander’s discretion.'] }
+    const following = duties[i + 1]
+    if (following && following.calledFrom !== duty) duty.actualRest = Math.max(0, (following.start - duty.end) / MINUTE)
   })
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { acclimatisation, afterStandby, buildDuties, dutyLimits, maxFdpAcclimatised, maxFdpUnknown } from '../src/limits'
+import { acclimatisation, afterLocalNights, afterStandby, buildDuties, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome } from '../src/limits'
 import { emptyFlight, type Flight } from '../src/model'
 
 const airports = {
@@ -30,7 +30,7 @@ test('Langstrecke mit Rückflug nach zwei Tagen', () => {
   ], options)
   expect([out.fdp, out.maxFdp, (out.end - out.start) / 60_000]).toEqual([630, 780, 660])
   expect([back.fdp, back.maxFdp]).toEqual([555, 660]) // 59 h, 6 h Unterschied: unbekannt
-  expect([out.actualRest, out.requiredRest, back.actualRest]).toEqual([2880, 660, undefined])
+  expect([out.actualRest, out.requiredRest, back.actualRest]).toEqual([2880, 840, undefined])
 })
 
 test('Mehrere Strecken sind ein Dienst, Ruhe zu Hause mindestens 12 h', () => {
@@ -88,4 +88,44 @@ test('Bodendienste mit kurzer Pause sind ein Dienst', () => {
     duty('2026-04-01', '12:00', '16:00', 'ground'),
   ], options)
   expect(duties.map(d => [(d.end - d.start) / 60_000, d.planned])).toEqual([[480, false], [240, true]])
+})
+
+test('Verstärkte Crew: Klasse, Strecken und lange Strecke', () => {
+  const at = (pilots: 1 | 2, sectors: number, longest: number) =>
+    ([1, 2, 3] as const).map(c => (maxFdpInFlightRest(pilots, c, sectors, longest) ?? 0) / 60)
+  expect([at(1, 1, 540), at(2, 1, 540), at(1, 2, 541), at(2, 3, 600), at(2, 4, 600)])
+    .toEqual([[16, 15, 14], [17, 16, 15], [17, 16, 15], [17, 16, 15], [0, 0, 0]])
+  const long = flight('2026-02-03', 'EDDF', '10:00', 'CYYZ', '18:45', { report: '08:15', crew: 'CP A B\nFO C D\nFO E F' })
+  const [detected] = buildDuties([long], options)
+  expect([detected.extraPilots, detected.maxFdp, detected.discretionMax, detected.requiredRest]).toEqual([1, 780, 960, 840])
+  const [chosen] = buildDuties([{ ...long, ftl: { extraPilots: 1, facility: 1 } }], options)
+  expect([chosen.maxFdp, chosen.discretionMax, chosen.inFlightRest]).toEqual([960, 1140, true])
+  const [reduced] = buildDuties([{ ...long, ftl: { reducedRest: true } }], options)
+  expect([reduced.requiredRest, reduced.discretionMax]).toEqual([600, 900])
+})
+
+test('Örtliche Nächte zu Hause nach Zeitunterschied', () => {
+  const row = (h: number) => [47, 48, 72, 96].map(e => nightsAtHome(h * 60, e))
+  expect([row(3.9), row(4), row(6), row(9), row(12)])
+    .toEqual([[0, 0, 0, 0], [2, 2, 3, 3], [2, 2, 3, 3], [2, 3, 3, 4], [2, 3, 4, 5]])
+  const nights = (from: string, n: number) => new Date(afterLocalNights(Date.parse(from), n, 'Europe/Berlin')).toISOString()
+  // Ankunft 6:00 Ortszeit: Nächte ab 22 Uhr desselben und des nächsten Tages.
+  expect(nights('2026-02-03T05:00:00Z', 2)).toBe('2026-02-05T05:00:00.000Z')
+  expect(nights('2026-02-03T22:30:00Z', 1)).toBe('2026-02-04T06:30:00.000Z') // 23:30 Uhr reicht noch
+  expect(nights('2026-02-03T23:30:00Z', 1)).toBe('2026-02-05T05:00:00.000Z') // 0:30 Uhr nicht mehr
+})
+
+test('Rückkehr nach Zeitunterschied und Richtungswechsel', () => {
+  const out = flight('2026-02-03', 'EDDF', '10:00', 'CYYZ', '18:45', { report: '08:15' })
+  const back = flight('2026-02-05', 'CYYZ', '20:45', 'EDDF', '04:30', { report: '19:15' })
+  const [, home] = buildDuties([out, back], options)
+  // Dienstende 6:00 Ortszeit am 06.02.: 2 Nächte bis zum 08.02., 6 Uhr Ortszeit.
+  expect(new Date(home.end + home.requiredRest * 60_000).toISOString()).toBe('2026-02-08T05:00:00.000Z')
+  expect(home.restBasis[0]).toContain('2 local nights')
+  const east = { ...airports, zones: [...airports.zones, 'Asia/Tokyo'], positions: { ...airports.positions, RJTT: [35, 139, 2] as [number, number, number] } }
+  const [, turned] = buildDuties([out, back,
+    flight('2026-02-12', 'EDDF', '10:00', 'RJTT', '22:00', { report: '08:30' }),
+    flight('2026-02-14', 'RJTT', '10:00', 'EDDF', '23:00', { report: '08:30' }),
+  ], { ...options, airports: east })
+  expect(turned.restBasis[0]).toContain('3 local nights')
 })

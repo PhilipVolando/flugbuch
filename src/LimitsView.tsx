@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { buildDuties, dutyLimits, flightTimeLimits, maxStandby, type Duty, type LimitStatus } from './limits'
+import { buildDuties, dutyLimits, flightTimeLimits, maxStandby, rulesOf, type Duty, type LimitStatus } from './limits'
 import { blockTime, defaultPostFlight, dutyTypes, formatMinutes, showDate, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
+import { DutyRules } from './DutyRules'
+import { RuleInfo, type RuleKey } from './RuleInfo'
 import { LimitHistory } from './LimitHistory'
 import { Icon, Segments } from './ui'
 
@@ -39,11 +41,11 @@ const titleOf = (d: Duty) => d.flights.length
   ? [d.flights[0].dep, ...d.flights.map(f => f.arr)].join(' – ')
   : [...new Set(d.entries.map(nameOf))].join(', ')
 
-function Period({ label, from, to, max }: { label: string; from: number; to: number; max?: number }) {
+function Period({ label, rule, from, to, max }: { label: string; rule: RuleKey; from: number; to: number; max?: number }) {
   const length = (to - from) / 60_000
   return (
     <div className="period">
-      <span>{label}<small>{moment(from)} – {clock(to)}</small></span>
+      <span><span className="with-info">{label}<RuleInfo rule={rule} /></span><small>{moment(from)} – {clock(to)}</small></span>
       <strong className={max !== undefined && length > max ? 'bad' : undefined}>
         {show(length)}{max !== undefined && <small>max {show(max)}</small>}
       </strong>
@@ -51,16 +53,32 @@ function Period({ label, from, to, max }: { label: string; from: number; to: num
   )
 }
 
+/** Welche Regel die höchste FDP bestimmt. */
+function fdpBasis(d: Duty) {
+  if (d.inFlightRest) return `+${d.extraPilots} pilot${d.extraPilots === 2 ? 's' : ''}, class ${rulesOf(d).facility} rest facility`
+  const report = d.reportLocal === undefined ? '' : `report ${String(Math.floor(d.reportLocal / 60)).padStart(2, '0')}:${String(d.reportLocal % 60).padStart(2, '0')}`
+  return d.acclimatised === 'X' ? 'Acclimatisation unknown'
+    : d.acclimatised === 'D' ? `Acclimatised to local time, ${report}` : `Home base time applies, ${report}`
+}
+
 function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: (f: Flight) => void }) {
   const standby = d.kind === 'standby' || d.kind === 'airport'
+  const [editing, setEditing] = useState(false)
+  const rules = d.fdp !== undefined ? rulesOf(d) : {}
+  const max = rules.extendedFdp ? d.discretionMax : d.maxFdp
+  const over = d.fdp !== undefined && d.maxFdp !== undefined && d.fdp > d.maxFdp
   const short = d.actualRest === undefined ? 0 : d.requiredRest - d.actualRest
   return (
     <section className="card">
       <h3>{titleOf(d)}{d.planned && ' (planned)'}</h3>
       {d.calledFrom && <p className="hint">Called out from standby.</p>}
-      <Period label={standby ? 'Standby' : 'Duty period'} from={d.start} to={d.end} max={d.kind === 'standby' ? maxStandby : undefined} />
+      <Period label={standby ? 'Standby' : 'Duty period'} rule={standby ? 'standby' : 'dutyPeriod'} from={d.start} to={d.end} max={d.kind === 'standby' ? maxStandby : undefined} />
       {d.kind === 'standby' && <p className="hint">Counts as {show((d.end - d.start) / 240_000)} duty time (25 %).</p>}
-      {d.fdpEnd !== undefined && <Period label="Flight duty period" from={d.start} to={d.fdpEnd} max={d.maxFdp} />}
+      {d.fdpEnd !== undefined && <Period label="Flight duty period" rule="fdp" from={d.start} to={d.fdpEnd} max={max} />}
+      {d.maxFdp !== undefined && <p className="hint">{fdpBasis(d)}{rules.extendedFdp && ', extended by commander’s discretion'}.</p>}
+      {d.extraPilots > 0 && !rules.facility && <p className="hint">Augmented crew. Choose the rest facility to extend the maximum FDP.</p>}
+      {over && !rules.extendedFdp && d.fdp! <= d.discretionMax! &&
+        <p className="errors">Only possible with commander’s discretion (max {show(d.discretionMax!)}).</p>}
       {d.flights.length > 0 && (
         <div className="period">
           <span>Flight time
@@ -74,7 +92,11 @@ function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: 
       {d.reportMissing && <p className="errors">Report time is missing, so FDP and duty are too short. Add it to the flight.</p>}
       <div className="rest">
         {next?.calledFrom === d ? <p className="hint">Ended by call-out. Rest follows the next duty.</p> : <>
-          <div className="period"><span>Required rest</span><strong>{show(d.requiredRest)}</strong></div>
+          <div className="period">
+            <span><span className="with-info">Required rest<RuleInfo rule={d.restBasis.some(b => b.includes('time difference') || b.includes('local nights')) ? 'timeZones' : 'rest'} /></span>
+              {d.restBasis.map(b => <small key={b}>{b}</small>)}</span>
+            <strong>{show(d.requiredRest)}</strong>
+          </div>
           {next && d.actualRest !== undefined
             ? <div className="period">
                 <span>Actual rest<small>until {titleOf(next)}, {moment(next.start)}</small></span>
@@ -85,6 +107,8 @@ function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: 
             : <p className="hint">Next duty possible from {moment(d.end + d.requiredRest * 60_000)}.</p>}
         </>}
       </div>
+      {d.fdp !== undefined && <button className="wide" onClick={() => setEditing(true)}>Crew and commander’s discretion</button>}
+      {editing && <DutyRules duty={d} title={titleOf(d)} onClose={() => setEditing(false)} />}
       {d.entries.filter(f => f.kind === 'duty').map(f => (
         <button key={f.id} className="wide" onClick={() => onOpen(f)}>Edit {f.flightNumber || nameOf(f)}, {f.off} – {f.on}</button>
       ))}
@@ -123,9 +147,9 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
       {!defaults.homeBase && <p className="errors">Set your home base under More &gt; Defaults. Rest and FDP depend on it.</p>}
       <Segments label="View" value={view} onChange={setView} items={[['limits', 'Hours'], ['duties', 'Duties and rest']]} />
       {view === 'limits' && <>
-        <h2>Flight time</h2>
+        <h2 className="with-info">Flight time<RuleInfo rule="flightTime" /></h2>
         {cards('flight')}
-        <h2>Duty time</h2>
+        <h2 className="with-info">Duty time<RuleInfo rule="dutyTime" /></h2>
         {cards('duty')}
       </>}
       {history && <LimitHistory status={history} today={today} onClose={() => setShown(null)}
@@ -139,10 +163,9 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
         {recent.map(card)}
       </>}
       <p className="hint">
-        EASA limits from Regulation (EU) No 965/2012, ORO.FTL.205, 210, 225 and 235, and CS FTL.1.225 for standby, for a basic (non-augmented) crew.
+        EASA limits from Regulation (EU) No 965/2012, ORO.FTL.205, 210, 225 and 235, and from CS-FTL.1, for flight crew.
         All times in UTC. Calendar duties without times are not counted. Post-flight duty: {postFlight} minutes.
-        Not included: FDP extensions, augmented crew, split duty, commander’s discretion, additional rest for time zone
-        differences, the 36-hour recovery rest and the 18-hour awake limit after standby. Your operator’s calculation is binding.
+        Not included: FDP extensions without in-flight rest, split duty, disruptive schedules, the 36-hour recovery rest and the 18-hour awake limit after standby. Your operator’s calculation is binding.
       </p>
     </>
   )
