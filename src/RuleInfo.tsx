@@ -13,7 +13,7 @@ const rules = {
     'Flight duty, training, office work for the operator, positioning and post-flight duty count in full. Standby at home or in a hotel counts at 25 %.',
   ] },
   dutyPeriod: { title: 'Duty period', source: 'ORO.FTL.105 and 210 (c)', url: ORO, text: [
-    'It runs from report until you are free of all duties, including post-flight duty. Your operator sets the minimum post-flight time. You can change it under More > Defaults.',
+    'It runs from report until you are free of all duties, including post-flight duty. Your operator sets the minimum post-flight time. You can change it under More > Defaults, Duty limits.',
   ] },
   standby: { title: 'Standby', source: 'ORO.FTL.225, CS FTL.1.225', url: CS, text: [
     'Standby at home or in a hotel lasts at most 16 hours and counts at 25 % as duty time. Airport standby counts in full.',
@@ -34,6 +34,18 @@ const rules = {
   rest: { title: 'Minimum rest', source: 'ORO.FTL.235 (a) and (b)', url: ORO, text: [
     'Rest is at least as long as the preceding duty period. At home base it is at least 12 hours, away from home base at least 10 hours, including 8 hours of sleep opportunity.',
     'Long flights across time zones and in-flight rest require more.',
+  ] },
+  recovery: { title: 'Recurrent extended recovery rest', source: 'ORO.FTL.235 (d)', url: ORO, text: [
+    'To recover from cumulative fatigue, you regularly need a rest of at least 36 hours that includes 2 local nights. No more than 168 hours may pass between the end of one and the start of the next.',
+    'Twice every month, this rest must be at least 2 local days. A local day runs from 00:00 to 24:00 local time. The app counts a longer break once for every 2 days.',
+    'After 4 or more night duties, early starts or late finishes between two of these rests, the second one must be 60 hours (CS FTL.1.235 (a)). The app does not check this.',
+  ] },
+  operator: { title: 'Values set by your operator', source: 'ORO.FTL.205 (a), 210 (c) and 235 (b)', url: ORO, text: [
+    'EASA gives no fixed times for these. They are in your operations manual.',
+    'Report before off-block applies only to flights without a report time. A report time from the calendar or your entry always comes first.',
+    'Post-flight duty is added after the last on-block and counts as duty, not as FDP.',
+    'Travel time to the accommodation matters above 30 minutes. According to EASA guidance, the 10-hour minimum rest away from home base then grows by twice the excess.',
+    'The standard values of 60 and 30 minutes for report and post-flight duty are assumptions of this app, not EASA values.',
   ] },
   timeZones: { title: 'Rest after time zone differences', source: 'CS FTL.1.235 (b)', url: CS, text: [
     'Away from home base, rest is at least 14 hours after an FDP with a time difference of 4 hours or more.',

@@ -277,3 +277,6 @@ h2.with-info, h3.with-info { display: flex; }
 .checks.one { grid-template-columns: 1fr; }
 .sheet { font-weight: 400; font-size: 1rem; }
 .sheet a { color: var(--accent); }
+.plain { margin: 0 0 12px; padding: 0; list-style: none; }
+.period strong small { white-space: nowrap; }
+.sheet .field { margin-top: 12px; }

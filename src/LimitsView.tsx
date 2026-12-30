@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { buildDuties, dutyLimits, flightTimeLimits, maxStandby, rulesOf, type Duty, type LimitStatus } from './limits'
-import { blockTime, defaultPostFlight, dutyTypes, formatMinutes, showDate, type Defaults, type Flight } from './model'
+import { buildDuties, dutyLimits, flightTimeLimits, maxBetweenRecovery, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
+import { blockTime, dutyTypes, formatMinutes, operatorValues, showDate, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { DutyRules } from './DutyRules'
 import { RuleInfo, type RuleKey } from './RuleInfo'
+import { OperatorNotice } from './OperatorValues'
 import { LimitHistory } from './LimitHistory'
 import { Icon, Segments } from './ui'
 
@@ -61,7 +62,51 @@ function fdpBasis(d: Duty) {
     : d.acclimatised === 'D' ? `Acclimatised to local time, ${report}` : `Home base time applies, ${report}`
 }
 
-function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: (f: Flight) => void }) {
+const monthName = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** Verlängerte Ruhe: laufender und kommende Zeiträume, dazu Überschreitungen der letzten 28 Tage. */
+function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months: Map<string, number>; now: number }) {
+  const over = (b: RecoveryBlock) => (b.end - b.start) / 60_000 > maxBetweenRecovery
+  const rows = blocks.filter(b => (b.until ?? Infinity) > now || (over(b) && b.end > now - 28 * 86_400_000))
+  const lastEnd = blocks.at(-1)?.end ?? 0
+  const firstStart = blocks[0]?.start ?? Infinity
+  const monthOf = (at: number) => new Date(at).toISOString().slice(0, 7)
+  const shown = [...new Set([monthOf(now), ...blocks.filter(b => b.end > now).flatMap(b => [monthOf(b.start), monthOf(b.end)])])]
+    .filter(m => m >= monthOf(now) && firstStart !== Infinity && m >= monthOf(firstStart)).sort()
+  // Nur ein Monat, der ganz mit Einträgen abgedeckt ist, lässt sich beurteilen.
+  const tooFew = (m: string) => (months.get(m) ?? 0) < 2 && monthOf(firstStart) < m && monthOf(lastEnd) > m
+  return (
+    <section className="card">
+      {rows.length === 0 && <p className="hint">No duties entered.</p>}
+      {rows.map(b => (
+        <div key={b.start}>
+          <div className="period">
+            <span>Between recovery rests<small>{moment(b.start)} – {moment(b.start).slice(0, -5) === moment(b.end).slice(0, -5) ? clock(b.end) : moment(b.end)}</small></span>
+            <strong className={over(b) ? 'bad' : undefined}>{show((b.end - b.start) / 60_000)}<small>max {show(maxBetweenRecovery)}</small></strong>
+          </div>
+          {b.until !== undefined
+            ? <div className="period"><span>Recovery rest<small>until {moment(b.until)}</small></span>
+                <strong>{show((b.until - b.end) / 60_000)}<small>min 36:00</small></strong></div>
+            : <p className="hint">No later duty is known. If more duties follow, the next recovery rest must start by {moment(b.start + maxBetweenRecovery * 60_000)}.</p>}
+        </div>
+      ))}
+      <div className="rest">
+        {shown.map(m => {
+          const count = months.get(m) ?? 0
+          return (
+            <div key={m} className="period">
+              <span>Rests of 2 local days<small>{monthName(m)}</small></span>
+              <strong className={tooFew(m) ? 'bad' : undefined}>{count}<small>min 2</small></strong>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty; recovery: boolean; onOpen: (f: Flight) => void }) {
   const standby = d.kind === 'standby' || d.kind === 'airport'
   const [editing, setEditing] = useState(false)
   const rules = d.fdp !== undefined ? rulesOf(d) : {}
@@ -89,7 +134,7 @@ function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: 
           <strong>{show(d.flights.reduce((n, f) => n + (blockTime(f.off, f.on) ?? 0), 0))}</strong>
         </div>
       )}
-      {d.reportMissing && <p className="errors">Report time is missing, so FDP and duty are too short. Add it to the flight.</p>}
+      {d.reportMissing && <p className="errors">Report time is missing. Counted from {clock(d.start)}, based on your operator values. Add the actual time to the flight.</p>}
       <div className="rest">
         {next?.calledFrom === d ? <p className="hint">Ended by call-out. Rest follows the next duty.</p> : <>
           <div className="period">
@@ -99,7 +144,7 @@ function DutyCard({ duty: d, next, onOpen }: { duty: Duty; next?: Duty; onOpen: 
           </div>
           {next && d.actualRest !== undefined
             ? <div className="period">
-                <span>Actual rest<small>until {titleOf(next)}, {moment(next.start)}</small></span>
+                <span>Actual rest<small>until {titleOf(next)}, {moment(next.start)}</small>{recovery && <small>Counts as recovery rest.</small>}</span>
                 <strong className={short > 0 ? 'bad' : undefined}>
                   {show(d.actualRest)}{short > 0 && <small>{show(short)} short</small>}
                 </strong>
@@ -128,8 +173,10 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
   const now = Date.now()
   const today = new Date(now).toISOString().slice(0, 10)
-  const postFlight = defaults.postFlight ?? defaultPostFlight
-  const duties = buildDuties(flights, { homeBase: defaults.homeBase, postFlight, airports })
+  const operator = operatorValues(defaults)
+  const options = { homeBase: defaults.homeBase, airports, ...operator }
+  const duties = buildDuties(flights, options)
+  const recovery = recoveryRest(duties, options)
   const upcoming = duties.filter(d => d.end >= now)
   const recent = duties.filter(d => d.end < now && d.start > now - 28 * 86_400_000).reverse()
   const limits = { flight: flightTimeLimits(flights, today), duty: dutyLimits(duties, today) }
@@ -140,21 +187,25 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   )
   const history = shown && limits[shown.group].find(l => l.name === shown.name)
   const card = (d: Duty) =>
-    <DutyCard key={d.entries[0].id} duty={d} next={duties[duties.indexOf(d) + 1]} onOpen={onOpen} />
+    <DutyCard key={d.entries[0].id} duty={d} next={duties[duties.indexOf(d) + 1]}
+      recovery={recovery.blocks.some(b => b.last === d)} onOpen={onOpen} />
   return (
     <>
       <header><h1>Limits</h1><button className="primary" onClick={onNew}>Add duty</button></header>
       {!defaults.homeBase && <p className="errors">Set your home base under More &gt; Defaults. Rest and FDP depend on it.</p>}
+      <OperatorNotice defaults={defaults} />
       <Segments label="View" value={view} onChange={setView} items={[['limits', 'Hours'], ['duties', 'Duties and rest']]} />
       {view === 'limits' && <>
         <h2 className="with-info">Flight time<RuleInfo rule="flightTime" /></h2>
         {cards('flight')}
         <h2 className="with-info">Duty time<RuleInfo rule="dutyTime" /></h2>
         {cards('duty')}
+        <h2 className="with-info">Recovery rest<RuleInfo rule="recovery" /></h2>
+        <RecoveryCard {...recovery} now={now} />
       </>}
       {history && <LimitHistory status={history} today={today} onClose={() => setShown(null)}
         note={shown.group === 'duty' && duties.some(d => d.reportMissing)
-          ? 'Some flights have no report time. Their duty counts from off-block, so past values may be too low.' : undefined} />}
+          ? 'Some flights have no report time. Their duty starts at the report time from your operator values, so past values may differ.' : undefined} />}
       {view === 'duties' && <>
         {upcoming.length + recent.length === 0 && <p className="hint">No upcoming duties and none in the last 28 days.</p>}
         {upcoming.length > 0 && <h2>Upcoming duties</h2>}
@@ -164,8 +215,8 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
       </>}
       <p className="hint">
         EASA limits from Regulation (EU) No 965/2012, ORO.FTL.205, 210, 225 and 235, and from CS-FTL.1, for flight crew.
-        All times in UTC. Calendar duties without times are not counted. Post-flight duty: {postFlight} minutes.
-        Not included: FDP extensions without in-flight rest, split duty, disruptive schedules, the 36-hour recovery rest and the 18-hour awake limit after standby. Your operator’s calculation is binding.
+        All times in UTC. Calendar duties without times are not counted. Report {operator.reportBefore} minutes before off-block if missing, post-flight duty {operator.postFlight} minutes (More &gt; Defaults).
+        Not included: FDP extensions without in-flight rest, split duty, disruptive schedules and the 18-hour awake limit after standby. Your operator’s calculation is binding.
       </p>
     </>
   )

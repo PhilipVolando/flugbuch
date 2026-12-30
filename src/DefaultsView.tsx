@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { saveDefaults } from './db'
 import { syncSoon } from './sync'
 import { loadAirports, toIcao } from './night'
-import { defaultPostFlight, optionalFields, roles, type Defaults, type Optional, type Role } from './model'
+import { OperatorFields } from './OperatorValues'
+import { RuleInfo } from './RuleInfo'
+import { optionalFields, roles, type Defaults, type Optional, type Role } from './model'
 
 export function DefaultsView({ defaults }: { defaults: Defaults }) {
   const [d, setD] = useState(defaults)
@@ -52,11 +54,8 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
         </div>
       </section>
       <section className="card">
-        <h2>Duty limits</h2>
-        <label className="field"><span>Post-flight duty (minutes)</span>
-          <input type="number" min="0" inputMode="numeric" value={d.postFlight ?? defaultPostFlight}
-            onChange={e => set({ postFlight: Math.max(0, Math.trunc(Number(e.target.value))) })} />
-        </label>
+        <h2 className="with-info">Duty limits<RuleInfo rule="operator" /></h2>
+        <OperatorFields value={d} onChange={set} />
       </section>
       <section className="card">
         <h2>Visible fields</h2>

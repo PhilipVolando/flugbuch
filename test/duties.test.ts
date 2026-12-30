@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { acclimatisation, afterLocalNights, afterStandby, buildDuties, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome } from '../src/limits'
+import { acclimatisation, afterLocalNights, afterStandby, buildDuties, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
 import { emptyFlight, type Flight } from '../src/model'
 
 const airports = {
@@ -128,4 +128,29 @@ test('Rückkehr nach Zeitunterschied und Richtungswechsel', () => {
     flight('2026-02-14', 'RJTT', '10:00', 'EDDF', '23:00', { report: '08:30' }),
   ], { ...options, airports: east })
   expect(turned.restBasis[0]).toContain('3 local nights')
+})
+
+test('Eigene Werte: Check-in-Vorlauf und Weg zur Unterkunft', () => {
+  const own = { ...options, reportBefore: 75, travelTime: 50 }
+  const [a, b] = buildDuties([flight('2026-02-03', 'EDDF', '10:00', 'EDDM', '11:00'),
+    flight('2026-02-04', 'EDDM', '10:00', 'EDDF', '11:00', { report: '09:00' })], own)
+  expect([a.fdp, a.requiredRest, a.reportMissing]).toEqual([135, 640, true])
+  expect([b.fdp, b.requiredRest]).toEqual([120, 720]) // eingetragener Check-in geht vor
+})
+
+test('Verlängerte Ruhe: 36 h, 2 örtliche Nächte, höchstens 168 h dazwischen', () => {
+  const day = (date: string, off = '08:00', on = '16:00') =>
+    flight(date, 'EDDF', off, 'EDDF', on, { kind: 'duty', dutyType: 'office' as Flight['dutyType'] })
+  const rest = (...entries: Flight[]) => recoveryRest(buildDuties(entries, options), options)
+  // 40 h frei, 2 Nächte
+  expect(rest(day('2026-02-02'), day('2026-02-04')).blocks).toHaveLength(2)
+  // 37 h ab 1:30 Uhr Ortszeit: nur eine Nacht
+  expect(rest(day('2026-02-02', '20:00', '23:30'), day('2026-02-04', '12:30', '16:00')).blocks).toHaveLength(1)
+  // 8 Tage täglich Dienst: 176 h
+  const long = rest(...[2, 3, 4, 5, 6, 7, 8, 9].map(d => day(`2026-02-0${d}`))).blocks
+  expect([long.length, (long[0].end - long[0].start) / 3_600_000, long[0].until]).toEqual([1, 176, undefined])
+  // 2 örtliche Tage: 3. und 4. Februar, danach 6. bis 9. Februar zweimal
+  expect(rest(day('2026-02-02'), day('2026-02-05'), day('2026-02-10')).months.get('2026-02')).toBeGreaterThanOrEqual(3)
+  expect(recoveryRest(buildDuties([day('2026-02-02'), day('2026-02-05')], options),
+    { ...options, now: Date.parse('2026-02-06') }).months.get('2026-02')).toBe(1)
 })

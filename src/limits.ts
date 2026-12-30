@@ -6,7 +6,8 @@ import { zoneOf, type Airports } from './night'
  * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe,
  * ORO.FTL.225 und CS FTL.1.225 Standby,
  * CS FTL.1.205 (c) verstärkte Besatzung, CS FTL.1.235 (b) Zeitzonen, ORO.FTL.205 (f) Kommandantenentscheidung.
- * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, belastende Dienstfolgen, 36-Stunden-Ruhe,
+ * ORO.FTL.235 (d) wiederkehrende verlängerte Ruhe.
+ * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, belastende Dienstfolgen (auch deren 60-h-Ruhe),
  * höchstens 18 h wach bei Standby mit Abruf.
  * Kumulative Zeiträume zählen in UTC-Tagen.
  */
@@ -40,7 +41,7 @@ export interface Duty {
   actualRest?: number // Ruhe bis zum nächsten Dienst
 }
 
-export interface DutyOptions { homeBase?: string; postFlight: number; airports?: Airports; now?: number }
+export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; airports?: Airports; now?: number }
 
 const isStandby = (d: Pick<Duty, 'kind'>) => d.kind === 'standby' || d.kind === 'airport'
 
@@ -90,7 +91,12 @@ export function buildDuties(entries: Flight[], options: DutyOptions): Duty[] {
       last.entries.push(f)
       last.planned ||= planned
       last.end = end
-    } else add({ kind: 'flight', start: report ?? off, end, planned, entries: [f], flights: [f], reportMissing: report === undefined })
+    } else {
+      // Ohne Check-in gilt der eingestellte Vorlauf, aber nicht in einen Bodendienst hinein.
+      const assumed = off - (options.reportBefore ?? 0) * MINUTE
+      const start = report ?? (last && !isStandby(last) ? Math.min(off, Math.max(assumed, last.end)) : assumed)
+      add({ kind: 'flight', start, end, planned, entries: [f], flights: [f], reportMissing: report === undefined })
+    }
     lastOn = on
   }
   addFdp(duties, options)
@@ -257,7 +263,7 @@ const hours = (minutes: number) => `${Math.round(minutes / 6) / 10} h`
  * Mindestruhe nach jedem Dienst. Grundregel: so lang wie der Dienst, zu Hause mindestens 12 h, auswärts 10 h.
  * Dazu kommen Ruhe an Bord, Zeitunterschied und Kommandantenentscheidung.
  */
-function addRest(duties: Duty[], { homeBase, airports }: DutyOptions) {
+function addRest(duties: Duty[], { homeBase, airports, travelTime = 30 }: DutyOptions) {
   let place = homeBase
   const { home, byLastDuty } = rotations(duties, homeBase ?? '', airports)
   const trips = [...byLastDuty]
@@ -269,6 +275,8 @@ function addRest(duties: Duty[], { homeBase, airports }: DutyOptions) {
     const raise = (minutes: number, reason: string) => {
       if (minutes > duty.requiredRest) { duty.requiredRest = minutes; duty.restBasis = [reason] }
     }
+    // GM1 ORO.FTL.235 (b): Weg über 30 min verlängert die 10 h um das Doppelte des Mehrwegs.
+    if (away && travelTime > 30) raise(600 + 2 * (travelTime - 30), `10:00 plus travel time to the accommodation above 30 minutes.`)
     if (duty.inFlightRest) raise(840, 'At least 14:00 after in-flight rest.')
     if (away && duty.flights.length) {
       const [from, to] = [zoneOf(duty.flights[0].dep, airports), zoneOf(place, airports)]
@@ -291,6 +299,44 @@ function addRest(duties: Duty[], { homeBase, airports }: DutyOptions) {
     const following = duties[i + 1]
     if (following && following.calledFrom !== duty) duty.actualRest = Math.max(0, (following.start - duty.end) / MINUTE)
   })
+}
+
+// ---------- Verlängerte Ruhe, ORO.FTL.235 (d) ----------
+
+/** Höchstens 168 h zwischen dem Ende einer verlängerten Ruhe und dem Beginn der nächsten. */
+export const maxBetweenRecovery = 168 * 60
+
+/** Dienste zwischen zwei verlängerten Ruhezeiten von mindestens 36 h mit 2 örtlichen Nächten. */
+export interface RecoveryBlock {
+  start: number // Ende der vorigen verlängerten Ruhe
+  end: number // Beginn der nächsten
+  last: Duty
+  until?: number // Ende der nächsten, fehlt nach dem letzten bekannten Dienst
+}
+
+export function recoveryRest(duties: Duty[], { homeBase, airports, now = Date.now() }: Omit<DutyOptions, 'postFlight'>) {
+  const blocks: RecoveryBlock[] = []
+  const months = new Map<string, number>() // Ruhezeiten von 2 örtlichen Tagen je Monat
+  let place = homeBase
+  let start = duties[0]?.start
+  duties.forEach((duty, i) => {
+    place = duty.flights.at(-1)?.arr ?? place
+    const zone = zoneOf(place, airports) ?? zoneOf(homeBase, airports) ?? 'UTC'
+    const next = duties[i + 1]
+    const from = duty.end
+    if (next && (next.start < from + 36 * HOUR || next.start < afterLocalNights(from, 2, zone))) return
+    blocks.push({ start, end: from, last: duty, until: next?.start })
+    start = next?.start
+    // Örtliche Tage gehen von 0 bis 24 Uhr. Eine lange freie Zeit zählt je 2 Tage einmal.
+    const until = next?.start ?? Math.max(now, from)
+    const firstDay = Math.ceil((from + utcOffset(zone, from) * MINUTE) / DAY)
+    const lastDay = Math.floor((until + utcOffset(zone, until) * MINUTE) / DAY)
+    for (let day = firstDay; day + 2 <= lastDay; day += 2) {
+      const month = toDate(day).slice(0, 7)
+      months.set(month, (months.get(month) ?? 0) + 1)
+    }
+  })
+  return { blocks, months }
 }
 
 // ---------- Kumulative Grenzen ----------

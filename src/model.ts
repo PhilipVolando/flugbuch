@@ -110,11 +110,21 @@ export interface Defaults extends Synced {
   ownName?: string // wird in der Crew-Liste ausgelassen
   hidden?: Optional[] // ausgeblendete Felder
   homeBase?: string // ICAO-Code, zugleich Abflugort neuer Flüge
-  postFlight?: number // Dienst nach dem letzten On-Block in Minuten, laut Betriebshandbuch
+  // Werte, die EASA dem Betreiber überlässt, in Minuten. Fehlt einer, gilt operatorDefaults und er ist nicht bestätigt.
+  postFlight?: number // Dienst nach dem letzten On-Block
+  reportBefore?: number // Check-in vor dem Off-Block, wenn beim Flug keiner steht
+  travelTime?: number // Weg vom Flughafen zur Unterkunft auswärts
 }
 
-/** Vorbelegung, bis im Profil ein anderer Wert steht. */
-export const defaultPostFlight = 30
+/** Annahmen, bis eigene Werte eingetragen oder diese bestätigt sind. 30 min Weg ist die Schwelle aus GM1 ORO.FTL.235 (b). */
+export const operatorDefaults = { reportBefore: 60, postFlight: 30, travelTime: 30 }
+export type OperatorValues = typeof operatorDefaults
+export const operatorKeys = Object.keys(operatorDefaults) as (keyof OperatorValues)[]
+export const operatorValues = (d: Defaults): OperatorValues => ({
+  reportBefore: d.reportBefore ?? operatorDefaults.reportBefore,
+  postFlight: d.postFlight ?? operatorDefaults.postFlight,
+  travelTime: d.travelTime ?? operatorDefaults.travelTime,
+})
 
 export const noDefaults: Defaults = {
   id: 'defaults', updatedAt: '', role: '', flightNumber: '', type: '', registration: '', dep: '', arr: '',
