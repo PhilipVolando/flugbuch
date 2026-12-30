@@ -1,28 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AircraftList } from './AircraftList'
-import { BackupView } from './BackupView'
 import { CrewView } from './CrewView'
-import { DefaultsView } from './DefaultsView'
 import { db } from './db'
 import { FlightForm } from './FlightForm'
 import { FlightList } from './FlightList'
 import { LimitsView } from './LimitsView'
+import { MoreView } from './MoreView'
 import { StatsView } from './StatsView'
 import { startSync } from './sync'
 import { noDefaults, type Flight } from './model'
+import { Icon } from './ui'
 
-type Tab = 'flights' | 'crew' | 'stats' | 'limits' | 'more'
+type Tab = 'flights' | 'limits' | 'stats' | 'crew' | 'more'
 const tabs: [Tab, string][] = [
-  ['flights', 'Flights'], ['crew', 'Crew'], ['stats', 'Stats'], ['limits', 'Limits'], ['more', 'More'],
+  ['flights', 'Flights'], ['limits', 'Limits'], ['stats', 'Stats'], ['crew', 'Crew'], ['more', 'More'],
 ]
-type More = 'aircraft' | 'defaults' | 'backup'
-const morePages: [More, string][] = [['aircraft', 'Aircraft'], ['defaults', 'Defaults'], ['backup', 'Data']]
 
 export function App() {
   const [tab, setTab] = useState<Tab>('flights')
-  const [more, setMore] = useState<More>('aircraft')
+  const [visit, setVisit] = useState(0) // erneutes Antippen eines Reiters führt zu dessen Anfang
   const [editing, setEditing] = useState<Flight | 'new' | 'duty' | null>(null)
+  const scroll = useRef(0)
   const flights = useLiveQuery(async () =>
     (await db.flights.toArray())
       .filter(f => !f.deleted && !f.draft?.gone)
@@ -33,49 +31,54 @@ export function App() {
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
   useEffect(startSync, [])
+  // Nach dem Schließen eines Eintrags geht es an derselben Stelle der Liste weiter.
+  useLayoutEffect(() => { window.scrollTo(0, editing ? 0 : scroll.current) }, [editing])
 
   if (!flights || !aircraft || !defaults) return null
 
   // Standby und andere Dienste stehen nur unter Limits, nicht im Logbuch.
   const logbook = flights.filter(f => f.kind !== 'duty')
 
-  if (editing)
-    return (
-      <FlightForm
-        flight={typeof editing === 'string' ? null : editing}
-        duty={editing === 'duty'}
-        aircraft={aircraft}
-        defaults={defaults}
-        onClose={() => setEditing(null)}
-      />
-    )
+  function open(entry: Flight | 'new' | 'duty') {
+    scroll.current = window.scrollY
+    setEditing(entry)
+  }
+
+  function show(next: Tab) {
+    setTab(next)
+    setVisit(visit + 1)
+    window.scrollTo(0, 0)
+  }
 
   return (
     <>
-      <main>
-        {tab === 'flights' &&
-          <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('new')} />}
-        {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
-        {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
-        {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('duty')} />}
-        {tab === 'more' && <>
-          <div className="pages">
-            {morePages.map(([key, label]) => (
-              <button key={key} aria-current={more === key ? 'page' : undefined} onClick={() => setMore(key)}>{label}</button>
-            ))}
-          </div>
-          {more === 'aircraft' && <AircraftList aircraft={aircraft} />}
-          {more === 'defaults' && <DefaultsView defaults={defaults} />}
-          {more === 'backup' && <BackupView />}
-        </>}
-      </main>
-      <nav>
-        {tabs.map(([key, label]) => (
-          <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      {editing && (
+        <FlightForm
+          flight={typeof editing === 'string' ? null : editing}
+          duty={editing === 'duty'}
+          aircraft={aircraft}
+          defaults={defaults}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      <div className="app" hidden={Boolean(editing)}>
+        <main key={visit}>
+          {tab === 'flights' &&
+            <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('new')} />}
+          {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
+          {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
+          {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
+          {tab === 'more' && <MoreView aircraft={aircraft} defaults={defaults} />}
+        </main>
+        <nav aria-label="Main">
+          <img src={`${import.meta.env.BASE_URL}volando-192.png`} alt="" />
+          {tabs.map(([key, label]) => (
+            <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => show(key)}>
+              <Icon name={key} />{label}
+            </button>
+          ))}
+        </nav>
+      </div>
     </>
   )
 }

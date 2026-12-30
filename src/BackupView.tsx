@@ -1,7 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { CalendarLink } from './CalendarLink'
 import { ImportLogbook } from './ImportLogbook'
-import { SyncSettings } from './SyncSettings'
 import { syncSoon } from './sync'
 import { createBackup, mergeBackup, parseBackup } from './backup'
 
@@ -44,22 +42,22 @@ export function BackupView() {
 
   return (
     <>
-      <header><h1>Data</h1></header>
-      <h2>Sync between devices</h2>
-      <SyncSettings />
-      <h2>Calendar</h2>
-      <CalendarLink />
-      <h2>Import logbook</h2>
-      <ImportLogbook />
-      <h2>Backup file</h2>
-      <p>Without sync, your entries exist only on this device. In that case, save a backup regularly.</p>
-      <button className="primary wide" onClick={save}>Save backup</button>
-      <label className="button wide">
-        Import backup
-        <input type="file" accept="application/json,.json" onChange={restore} />
-      </label>
-      <p className="hint">Importing keeps existing entries. If an entry exists twice, the newer version is used.</p>
-      {message && <p role="status">{message}</p>}
+      <header><h1>Import and backup</h1></header>
+      <section className="card">
+        <h2>Import logbook</h2>
+        <ImportLogbook />
+      </section>
+      <section className="card">
+        <h2>Backup file</h2>
+        <p>Without sync, your entries exist only on this device. In that case, save a backup regularly.</p>
+        <button className="primary wide" onClick={save}>Save backup</button>
+        <label className="button wide">
+          Import backup
+          <input type="file" accept="application/json,.json" onChange={restore} />
+        </label>
+        <p className="hint">Importing keeps existing entries. If an entry exists twice, the newer version is used.</p>
+        {message && <p role="status">{message}</p>}
+      </section>
     </>
   )
 }

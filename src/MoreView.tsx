@@ -1,0 +1,63 @@
+import { useState } from 'react'
+import { AircraftList } from './AircraftList'
+import { BackupView } from './BackupView'
+import { CalendarLink } from './CalendarLink'
+import { DefaultsView } from './DefaultsView'
+import { SyncSettings } from './SyncSettings'
+import type { Aircraft, Defaults } from './model'
+import { Icon } from './ui'
+
+type Page = 'aircraft' | 'defaults' | 'sync' | 'calendar' | 'files'
+const groups: { title: string; pages: [Page, string, string][] }[] = [
+  { title: 'Logbook', pages: [
+    ['aircraft', 'Aircraft', 'Registrations, types and simulators'],
+    ['defaults', 'Defaults', 'New flights, home base and visible fields'],
+  ] },
+  { title: 'Data', pages: [
+    ['sync', 'Sync', 'Keep your devices up to date'],
+    ['calendar', 'Calendar', 'Link to your roster calendar'],
+    ['files', 'Import and backup', 'Existing logbook and backup file'],
+  ] },
+]
+
+export function MoreView({ aircraft, defaults }: { aircraft: Aircraft[]; defaults: Defaults }) {
+  const [page, setPage] = useState<Page | null>(null)
+
+  function go(next: Page | null) {
+    setPage(next)
+    window.scrollTo(0, 0)
+  }
+
+  if (page)
+    return (
+      <>
+        <button className="back" onClick={() => go(null)}><Icon name="back" />More</button>
+        {page === 'aircraft' && <AircraftList aircraft={aircraft} />}
+        {page === 'defaults' && <DefaultsView defaults={defaults} />}
+        {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
+        {page === 'calendar' && <><header><h1>Calendar</h1></header><div className="card"><CalendarLink /></div></>}
+        {page === 'files' && <BackupView />}
+      </>
+    )
+  return (
+    <>
+      <header><h1>More</h1></header>
+      {groups.map(g => (
+        <section key={g.title}>
+          <h2>{g.title}</h2>
+          <ul className="list">
+            {g.pages.map(([key, label, hint]) => (
+              <li key={key}>
+                <button onClick={() => go(key)}>
+                  <Icon name={key} />
+                  <span className="grow"><strong>{label}</strong><small>{hint}</small></span>
+                  <Icon name="next" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}

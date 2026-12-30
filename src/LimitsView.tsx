@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react'
 import { buildDuties, dutyLimits, flightTimeLimits, maxStandby, type Duty, type LimitStatus } from './limits'
 import { blockTime, defaultPostFlight, dutyTypes, formatMinutes, showDate, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
+import { Segments } from './ui'
 
 function LimitCard({ status: l }: { status: LimitStatus }) {
+  const share = (minutes: number) => `${Math.min(100, (minutes / l.limit) * 100)}%`
   return (
     <section className="card">
       <h3>{l.name}</h3>
       <p className="limit"><strong>{formatMinutes(l.done)}</strong> of {formatMinutes(l.limit)}</p>
-      <progress max={l.limit} value={Math.min(l.done, l.limit)} aria-label={l.name} />
+      <div className="meter" role="meter" aria-label={l.name} aria-valuemin={0} aria-valuemax={l.limit} aria-valuenow={Math.min(l.done, l.limit)}
+        aria-valuetext={`${formatMinutes(l.done)} of ${formatMinutes(l.limit)}`}>
+        <i className="peak" style={{ width: share(l.peak) }} />
+        <i className={l.done > l.limit ? 'over' : undefined} style={{ width: share(l.done) }} />
+      </div>
       <p className={l.done > l.limit ? 'errors' : 'hint'}>
         {l.done > l.limit ? `Exceeded by ${formatMinutes(l.done - l.limit)}.` : `${formatMinutes(l.limit - l.done)} remaining.`}
       </p>
@@ -90,6 +96,7 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   onOpen: (f: Flight) => void
   onNew: () => void
 }) {
+  const [view, setView] = useState<'limits' | 'duties'>('limits')
   const [airports, setAirports] = useState<Airports>()
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
   const now = Date.now()
@@ -102,16 +109,22 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
     <DutyCard key={d.entries[0].id} duty={d} next={duties[duties.indexOf(d) + 1]} onOpen={onOpen} />
   return (
     <>
-      <header><h1>Limits</h1><button onClick={onNew}>Add duty</button></header>
+      <header><h1>Limits</h1><button className="primary" onClick={onNew}>Add duty</button></header>
       {!defaults.homeBase && <p className="errors">Set your home base under More &gt; Defaults. Rest and FDP depend on it.</p>}
-      <h2>Flight time</h2>
-      {flightTimeLimits(flights, today).map(l => <LimitCard key={l.name} status={l} />)}
-      <h2>Duty time</h2>
-      {dutyLimits(duties, today).map(l => <LimitCard key={l.name} status={l} />)}
-      {upcoming.length > 0 && <h2>Upcoming duties</h2>}
-      {upcoming.map(card)}
-      {recent.length > 0 && <h2>Last 28 days</h2>}
-      {recent.map(card)}
+      <Segments label="View" value={view} onChange={setView} items={[['limits', 'Hours'], ['duties', 'Duties and rest']]} />
+      {view === 'limits' && <>
+        <h2>Flight time</h2>
+        <div className="cards">{flightTimeLimits(flights, today).map(l => <LimitCard key={l.name} status={l} />)}</div>
+        <h2>Duty time</h2>
+        <div className="cards">{dutyLimits(duties, today).map(l => <LimitCard key={l.name} status={l} />)}</div>
+      </>}
+      {view === 'duties' && <>
+        {upcoming.length + recent.length === 0 && <p className="hint">No upcoming duties and none in the last 28 days.</p>}
+        {upcoming.length > 0 && <h2>Upcoming duties</h2>}
+        {upcoming.map(card)}
+        {recent.length > 0 && <h2>Last 28 days</h2>}
+        {recent.map(card)}
+      </>}
       <p className="hint">
         EASA limits from Regulation (EU) No 965/2012, ORO.FTL.205, 210, 225 and 235, and CS FTL.1.225 for standby, for a basic (non-augmented) crew.
         All times in UTC. Calendar duties without times are not counted. Post-flight duty: {postFlight} minutes.

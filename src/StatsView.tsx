@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { formatMinutes, showDate, totals, type Aircraft, type Flight } from './model'
 import { confirmed, groupBy, typeOf, type Group } from './stats'
+import { Segments } from './ui'
 
 function Table({ title, head, rows }: { title: string; head: string; rows: Group[] }) {
   if (!rows.length) return null
   return (
-    <section>
+    <section className="card">
       <h2>{title}</h2>
       <table>
         <thead><tr><th>{head}</th><th>Flights</th><th>Hours</th></tr></thead>
@@ -19,6 +20,7 @@ function Table({ title, head, rows }: { title: string; head: string; rows: Group
 
 export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: Aircraft[] }) {
   const [year, setYear] = useState('')
+  const [view, setView] = useState<'summary' | 'aircraft' | 'routes'>('summary')
   const planes = new Map(aircraft.map(a => [a.id, a]))
   const years = [...new Set(flights.filter(f => !f.draft).map(f => f.date.slice(0, 4)))]
   const chosen = flights.filter(f => !f.draft && f.date.startsWith(year))
@@ -45,20 +47,28 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
           {years.map(y => <option key={y}>{y}</option>)}
         </select>
       </header>
+      <Segments label="View" value={view} onChange={setView}
+        items={[['summary', 'Summary'], ['aircraft', 'Aircraft'], ['routes', 'Routes']]} />
       {chosen.length === 0 && <p className="hint">No confirmed flights yet.</p>}
-      <dl className="totals">
-        {numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      </dl>
-      {longest && <p>Longest flight: {longest.dep} – {longest.arr}, {formatMinutes(longest.total)} on {showDate(longest.date)}</p>}
-      {year
-        ? <Table title="By month" head="Month"
-            rows={byDate(groupBy(real, f => [f.date.slice(0, 7)])).map(r => ({ ...r, name: showDate(r.name) }))} />
-        : <Table title="By year" head="Year" rows={byDate(groupBy(real, f => [f.date.slice(0, 4)]))} />}
-      <Table title="By aircraft type" head="Type" rows={groupBy(real, f => [typeOf(f, planes)])} />
-      <Table title="By registration" head="Registration"
-        rows={groupBy(real, f => [planes.get(f.aircraftId)?.registration ?? f.aircraftId])} />
-      <Table title="By route" head="Route" rows={groupBy(real, f => [`${f.dep} – ${f.arr}`])} />
-      <Table title="By airport" head="Airport" rows={groupBy(real, f => [f.dep, f.arr])} />
+      {view === 'summary' && <>
+        <dl className="tiles">
+          {numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        {longest && <p className="card">Longest flight: <strong>{longest.dep} – {longest.arr}</strong>, {formatMinutes(longest.total)} on {showDate(longest.date)}</p>}
+        {year
+          ? <Table title="By month" head="Month"
+              rows={byDate(groupBy(real, f => [f.date.slice(0, 7)])).map(r => ({ ...r, name: showDate(r.name) }))} />
+          : <Table title="By year" head="Year" rows={byDate(groupBy(real, f => [f.date.slice(0, 4)]))} />}
+      </>}
+      {view === 'aircraft' && <>
+        <Table title="By aircraft type" head="Type" rows={groupBy(real, f => [typeOf(f, planes)])} />
+        <Table title="By registration" head="Registration"
+          rows={groupBy(real, f => [planes.get(f.aircraftId)?.registration ?? f.aircraftId])} />
+      </>}
+      {view === 'routes' && <>
+        <Table title="By route" head="Route" rows={groupBy(real, f => [`${f.dep} – ${f.arr}`])} />
+        <Table title="By airport" head="Airport" rows={groupBy(real, f => [f.dep, f.arr])} />
+      </>}
     </>
   )
 }

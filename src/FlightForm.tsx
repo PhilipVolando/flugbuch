@@ -160,7 +160,7 @@ export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
   const code = { autoCapitalize: 'characters', autoCorrect: 'off', spellCheck: false } as const
 
   return (
-    <main>
+    <main className="form">
       <form onSubmit={submit} noValidate>
         <header>
           <h1>{f.kind === 'duty' ? flight ? 'Edit duty' : 'New duty' : flight ? 'Edit entry' : 'New entry'}</h1>
@@ -169,6 +169,7 @@ export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
 
         {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
 
+        <section className="card">
         <div className="grid">
           {f.kind !== 'duty' && <><Field label="Registration">
             <input {...code} list="registrations" value={registration} placeholder="D-EABC"
@@ -211,9 +212,11 @@ export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
           {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
         </datalist>
         {lookupText && <p className="hint" role="status">{lookupText}</p>}
+        </section>
 
         {f.kind === 'flight' && (
           <>
+            <section className="card">
             <h2>Route and block times (UTC)</h2>
             <div className="grid">
               <Field label="From (ICAO)">
@@ -241,6 +244,9 @@ export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
             </div>
             <p className="total">Total time <strong>{formatMinutes(block)}</strong></p>
 
+            </section>
+
+            <section className="card">
             <h2>Times</h2>
             <div className="grid">
               <Field label="Operation">
@@ -288,16 +294,22 @@ export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
             {visible('crew', Boolean(f.crew)) && <Field label="Crew (one person per line)">
               <textarea rows={4} value={f.crew ?? ''} onChange={e => set({ crew: e.target.value })} />
             </Field>}
+            </section>
           </>
         )}
 
+        <section className="card">
         <Field label="Remarks">
           <textarea rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
         </Field>
 
-        {errors.length > 0 && <ul className="errors" role="alert">{errors.map(e => <li key={e}>{e}</li>)}</ul>}
-        <button className="primary wide">Save</button>
+        </section>
+
         {flight && <button type="button" className="danger wide" onClick={remove}>Delete</button>}
+        <div className="actions">
+          {errors.length > 0 && <ul className="errors" role="alert">{errors.map(e => <li key={e}>{e}</li>)}</ul>}
+          <button className="primary wide">Save</button>
+        </div>
       </form>
     </main>
   )

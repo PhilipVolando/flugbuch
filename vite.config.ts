@@ -28,8 +28,8 @@ export default defineConfig({
         lang: 'en-GB',
         display: 'standalone',
         start_url: base,
-        background_color: '#f4f6f9',
-        theme_color: '#12304f',
+        background_color: '#f6f5f8',
+        theme_color: '#f6f5f8',
         icons: [
           { src: 'volando-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'volando-512.png', sizes: '512x512', type: 'image/png' },
