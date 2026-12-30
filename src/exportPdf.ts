@@ -1,4 +1,4 @@
-import { formatMinutes, isPicus, type Aircraft, type Flight, type Signature } from './model'
+import { formatMinutes, isPicus, variantName, type Aircraft, type Flight, type Signature } from './model'
 import { Pdf, wrap } from './pdf'
 
 /*
@@ -29,7 +29,7 @@ const columns: Column[] = [
   { group: '3|Arrival', title: 'Place', width: 24, value: r => r.flight?.arr ?? '' },
   { group: '3|Arrival', title: 'Time', width: 22, value: r => r.flight?.on ?? '' },
   { group: '4|Aircraft', title: 'Make, model, variant', width: 40, left: true,
-    value: r => r.flight && r.plane ? [r.plane.manufacturer, r.plane.type].filter(Boolean).join(' ') || r.plane.icaoType : '' },
+    value: r => r.flight && r.plane ? [r.plane.manufacturer, variantName(r.plane.type)].filter(Boolean).join(' ') || r.plane.icaoType : '' },
   { group: '4|Aircraft', title: 'Registration', width: 33, value: r => r.flight ? r.plane?.registration ?? r.flight.aircraftId : '' },
   summed('5|Single-pilot time', 'SE', 26, 'se'), summed('5|Single-pilot time', 'ME', 26, 'me'),
   summed('|Multi-pilot', 'time', 32, 'mp'),

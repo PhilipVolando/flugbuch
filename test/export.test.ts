@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { addUp, logbookPdf, logbookRows, rowsPerPage } from '../src/exportPdf'
 import { emptyFlight, type Aircraft, type Flight } from '../src/model'
+import { grayPng } from '../src/grayPng'
 import { textWidth, winAnsi, wrap } from '../src/pdf'
 
 const flight = (id: string, extra: Partial<Flight> = {}): Flight => ({
@@ -40,6 +41,13 @@ test('PICUS steht getrennt, die Unterschrift beim Flug', () => {
   const file = logbookPdf(entries, planes, '', '2026-04-01', [{ id: 'a', updatedAt: '', png }, { id: 'x', updatedAt: '', png }])
   expect(file.match(/\/Subtype \/Image/g)).toHaveLength(1)
   expect(file).toContain('/Width 2 /Height 1')
+})
+
+test('Eigene Unterschriften haben ein Format, das im PDF funktioniert', async () => {
+  const own = await grayPng(new Uint8Array([0, 255, 128, 255, 0, 17]), 3, 2)
+  const file = logbookPdf([flight('a')], planes, '', '2026-04-01', [{ id: 'a', updatedAt: '', png: own }])
+  expect(file).toContain('/Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 4')
+  expect(logbookPdf([flight('a')], planes, '', '2026-04-01', [{ id: 'a', updatedAt: '', png: '', deleted: true }])).not.toContain('/Subtype /Image')
 })
 
 test('Umbruch und Zeichensatz', () => {

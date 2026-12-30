@@ -1,13 +1,23 @@
 import { useState, type FormEvent } from 'react'
-import { saveAircraft } from './db'
-import type { Aircraft } from './model'
+import { saveAircraft, saveFlight } from './db'
+import { operationOf, operations, variantName, type Aircraft, type Flight, type Operation } from './model'
 import { syncSoon } from './sync'
 
-function AircraftForm({ aircraft, onClose }: { aircraft: Aircraft; onClose: () => void }) {
-  const [a, setA] = useState(aircraft)
+function AircraftForm({ aircraft, operation, variants, flights, onClose }: {
+  aircraft: Aircraft
+  operation?: Operation
+  variants: string[]
+  flights: Flight[]
+  onClose: () => void
+}) {
+  const [a, setA] = useState({ ...aircraft, type: variantName(aircraft.type), operation: aircraft.operation ?? operation })
   async function submit(e: FormEvent) {
     e.preventDefault()
-    await saveAircraft({ ...a, icaoType: a.icaoType.trim().toUpperCase(), manufacturer: a.manufacturer.trim(), type: a.type.trim() })
+    await saveAircraft({ ...a, icaoType: a.icaoType.trim().toUpperCase(), manufacturer: a.manufacturer.trim(), type: variantName(a.type) })
+    const others = flights.filter(f => f.kind === 'flight' && !f.draft && f.aircraftId === a.id && f.operation !== a.operation)
+    if (a.operation && others.length &&
+        confirm(`Also change the operation of the ${others.length} existing flights with ${a.registration}?`))
+      for (const f of others) await saveFlight({ ...f, operation: a.operation })
     syncSoon()
     onClose()
   }
@@ -21,9 +31,16 @@ function AircraftForm({ aircraft, onClose }: { aircraft: Aircraft; onClose: () =
         <label className="field"><span>Manufacturer</span>
           <input value={a.manufacturer} onChange={e => setA({ ...a, manufacturer: e.target.value })} />
         </label>
-        <label className="field"><span>Model</span>
-          <input value={a.type} onChange={e => setA({ ...a, type: e.target.value })} />
+        <label className="field"><span>Model and variant</span>
+          <input value={a.type} list="variants" placeholder="A330-900" onChange={e => setA({ ...a, type: e.target.value })} />
+          <datalist id="variants">{variants.map(v => <option key={v} value={v} />)}</datalist>
         </label>
+        {!a.fstd && <label className="field"><span>Operation</span>
+          <select value={a.operation ?? ''} onChange={e => setA({ ...a, operation: (e.target.value || undefined) as Operation | undefined })}>
+            {!a.operation && <option value="">Please select</option>}
+            {operations.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>}
       </div>
       <button className="primary wide">Save</button>
       <button type="button" className="wide" onClick={onClose}>Cancel</button>
@@ -31,7 +48,11 @@ function AircraftForm({ aircraft, onClose }: { aircraft: Aircraft; onClose: () =
   )
 }
 
-export function AircraftList({ aircraft }: { aircraft: Aircraft[] }) {
+export function AircraftList({ aircraft, flights }: { aircraft: Aircraft[]; flights: Flight[] }) {
+  const operation = (a: Aircraft) => a.fstd ? undefined : operationOf(a.id, a.icaoType, aircraft, flights)
+  // Varianten, die bei eigenen Flugzeugen desselben Typs schon vorkommen.
+  const variants = (a: Aircraft) =>
+    [...new Set(aircraft.filter(x => x.icaoType === a.icaoType && x.type).map(x => variantName(x.type)))].sort()
   const [editing, setEditing] = useState('')
   return (
     <>
@@ -42,11 +63,11 @@ export function AircraftList({ aircraft }: { aircraft: Aircraft[] }) {
         {aircraft.map(a => (
           <li key={a.id}>
             {editing === a.id
-              ? <AircraftForm aircraft={a} onClose={() => setEditing('')} />
+              ? <AircraftForm aircraft={a} operation={operation(a)} variants={variants(a)} flights={flights} onClose={() => setEditing('')} />
               : <button onClick={() => setEditing(a.id)}>
                   <span>
                     <strong>{a.registration}{a.fstd && ' (simulator)'}</strong>
-                    <small>{[a.manufacturer, a.type].filter(Boolean).join(' ')}</small>
+                    <small>{[[a.manufacturer, variantName(a.type)].filter(Boolean).join(' '), operations.find(([key]) => key === operation(a))?.[1]].filter(Boolean).join(' · ')}</small>
                   </span>
                   <span className="time">{a.icaoType}</span>
                 </button>}

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, deleteFlight, saveAircraft, saveFlight } from './db'
+import { db, deleteFlight, deleteSignature, saveSignature, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
+import { SignatureField, type NewSignature } from './SignatureField'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, roles, secondPilot, toMinutes,
+  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, roles, secondPilot, toMinutes,
   validate, withSecondPilot,
   type Aircraft, type Defaults, type DutyType, type Flight, type Operation, type Optional, type Role,
 } from './model'
@@ -31,17 +32,18 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   )
 }
 
-export function FlightForm({ flight, template, duty, aircraft, defaults, onClose }: {
+export function FlightForm({ flight, template, duty, aircraft, flights, defaults, onClose }: {
   flight: Flight | null
   template?: Flight // Vorlage für einen neuen Flug, zum Beispiel den Rückflug
   duty: boolean // neuer Eintrag ist ein Dienst, kein Flug
   aircraft: Aircraft[]
+  flights: Flight[]
   defaults: Defaults
   onClose: () => void
 }) {
   const source = flight ?? template
   const [f, setF] = useState<Flight>(() => source ?? {
-    ...emptyFlight(), flightNumber: defaults.flightNumber, dep: defaults.homeBase ?? '',
+    ...emptyFlight(), dep: defaults.homeBase ?? '',
     ...(duty && { kind: 'duty' as const, flightNumber: '' }),
   })
   const known = aircraft.find(a => a.id === source?.aircraftId)
@@ -61,6 +63,7 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
     ? roles.find(([key]) => source[key] > 0)?.[0] ?? ''
     : defaults.role)
   const signature = useLiveQuery(async () => flight ? db.signatures.get(flight.id) : undefined, [flight?.id])
+  const [signed, setSigned] = useState<NewSignature>() // gesetzt, aber noch nicht mit dem Eintrag gespeichert
   const [airports, setAirports] = useState<Airports>()
   const [fstdTime, setFstdTime] = useState(flight?.kind === 'fstd' ? formatMinutes(flight.total) : '')
   const [split, setSplit] = useState(false) // Zeit auf mehrere Funktionen verteilen
@@ -85,6 +88,13 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
     key === 'night' ? (night ? formatMinutes(night) : '')
       : key === role && block ? formatMinutes(block) : ''
   )])) as Record<Duration, string>
+
+  // Die Operation gehört zum Flugzeug. Nur wenn sie dort noch fehlt, fragt der Eintrag einmal danach.
+  const [asked, setAsked] = useState<Operation | ''>('')
+  const aircraftId = aircraftKey(registration)
+  const stored = flight && !flight.draft && flight.kind === 'flight' && flight.aircraftId === aircraftId ? flight.operation
+    : operationOf(aircraftId, plane.icaoType.trim().toUpperCase(), aircraft, flights) ?? (f.draft && f.operation === 'MP' ? 'MP' : undefined)
+  const operation = stored ?? asked
 
   const ownName = defaults.ownName ?? ''
   const hasSecond = role === 'copilot' || role === 'dual'
@@ -133,7 +143,6 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
     e.preventDefault()
     const found: string[] = []
     let entry: Flight
-    const aircraftId = aircraftKey(registration)
     if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
         dutyType: f.dutyType ?? 'ground', flightNumber: f.flightNumber, remarks: f.remarks }
@@ -148,7 +157,8 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
         if (value === null) found.push(`${label}: please enter as hours:minutes, for example 1:30.`)
         minutes[key] = value ?? 0
       }
-      entry = { ...f, ...minutes, total: block, aircraftId, nightManual: manual.night !== undefined,
+      if (!operation) found.push('Operation is missing. It is asked only once per aircraft.')
+      entry = { ...f, ...minutes, operation: operation || f.operation, total: block, aircraftId, nightManual: manual.night !== undefined,
         dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), picName: f.picName.trim(),
         flightNumber: f.flightNumber.trim().toUpperCase(), crew: (f.crew ?? '').trim(), draft: undefined }
       if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
@@ -160,6 +170,7 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
 
     if (entry.kind !== 'duty') await rememberAircraft(entry)
     await saveFlight(entry)
+    if (signed) await saveSignature(entry.id, signed.png, signed.signedAt)
     syncSoon()
     onClose()
   }
@@ -171,14 +182,17 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
       registration: old?.registration ?? cleanRegistration(registration),
       manufacturer: plane.manufacturer.trim(), type: plane.type.trim(), icaoType: plane.icaoType.trim().toUpperCase(),
       fstd: entry.kind === 'fstd',
+      operation: old?.operation ?? (entry.kind === 'flight' ? entry.operation : undefined),
     }
-    if (!old || old.type !== next.type || old.icaoType !== next.icaoType || Boolean(old.fstd) !== next.fstd)
+    if (!old || old.type !== next.type || old.icaoType !== next.icaoType || Boolean(old.fstd) !== next.fstd ||
+        old.operation !== next.operation)
       await saveAircraft(next)
   }
 
   async function remove() {
     if (!confirm('Delete this entry?')) return
     await deleteFlight(f.id)
+    if (signature && !signature.deleted) await deleteSignature(f.id)
     syncSoon()
     onClose()
   }
@@ -310,6 +324,12 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
                 {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
               </datalist>
               {lookupText && <p className="hint" role="status">{lookupText}</p>}
+              {f.kind === 'flight' && aircraftId && aircraftId === lastLookup.current && !stored && <Field label="Operation (asked once per aircraft)">
+                <select value={asked} onChange={e => setAsked(e.target.value as Operation | '')}>
+                  <option value="">Please select</option>
+                  {operations.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </Field>}
             </section>}
           </div>
 
@@ -327,13 +347,6 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
                   <p className="hint">Night time not calculated: date or airport is missing or unknown.</p>}
                 {usedRoles.length < shownRoles.length &&
                   <button type="button" className="link" onClick={() => setSplit(true)}>Split time between functions</button>}
-                <Field label="Operation">
-                  <select value={f.operation} onChange={e => set({ operation: e.target.value as Operation })}>
-                    <option value="SP_SE">Single-pilot, single-engine</option>
-                    <option value="SP_ME">Single-pilot, multi-engine</option>
-                    <option value="MP">Multi-pilot</option>
-                  </select>
-                </Field>
               </section>
 
               <section className="card">
@@ -360,10 +373,11 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
               <h2>Remarks</h2>
               <textarea aria-label="Remarks" rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
             </section>
-            {signature && <section className="card" key="signature">
-              <h2>Signature of PIC</h2>
-              <img className="signature" src={`data:image/png;base64,${signature.png}`} alt={`Signature for ${f.picName || 'this entry'}`} />
-            </section>}
+            {f.kind !== 'duty' && <SignatureField title={f.kind === 'flight' ? 'Signature of PIC' : 'Signature'}
+              name={f.kind === 'flight' ? f.picName.trim() : ''} isNew={Boolean(signed)}
+              signature={signed ?? (signature?.deleted ? undefined : signature)}
+              onSign={setSigned}
+              onDelete={() => { if (signed) setSigned(undefined); else void deleteSignature(f.id).then(syncSoon) }} />}
           </div>
         </div>
 

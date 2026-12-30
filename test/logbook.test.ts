@@ -4,7 +4,7 @@ import { expiryStatus, remaining } from '../src/expiry'
 import { createBackup, mergeBackup, parseBackup } from '../src/backup'
 import { db, deleteFlight, saveFlight, saveExpiry } from '../src/db'
 import { lookupAircraft } from '../src/lookup'
-import { aircraftKey, blockTime, formatMinutes, totals, validate, type Flight } from '../src/model'
+import { aircraftKey, blockTime, formatMinutes, totals, validate, type Flight, operationOf, variantName, type Operation } from '../src/model'
 
 const flight: Flight = {
   id: 'a', updatedAt: '2026-01-01T00:00:00.000Z', kind: 'flight', date: '2026-01-01',
@@ -58,7 +58,7 @@ test('Typ-Abfrage: gefunden, unbekannt, offline', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status }))
   reply(200, { response: { aircraft: { type: 'A330 941', icao_type: 'A339', manufacturer: 'Airbus' } } })
   expect(await lookupAircraft('D-TEST')).toEqual(
-    { status: 'found', manufacturer: 'Airbus', type: 'A330 941', icaoType: 'A339' })
+    { status: 'found', manufacturer: 'Airbus', type: 'A330-941', icaoType: 'A339' })
   reply(404, { response: 'unknown aircraft' })
   expect((await lookupAircraft('D-TEST')).status).toBe('unknown')
   vi.stubGlobal('fetch', async () => { throw new TypeError('offline') })
@@ -80,4 +80,19 @@ test('Ablaufdaten: Status, Reihenfolge und Abgleich mit alten Sicherungen', asyn
   const { expiries: _, ...old } = backup
   await mergeBackup(parseBackup(JSON.stringify(old)))
   expect(await db.expiries.count()).toBe(1)
+})
+
+test('Varianten mit Bindestrich', () => {
+  expect(['A330 900', 'A320 271N', 'B737 300', 'PA28 CADET', 'C172 K', 'A320', 'A321-211'].map(variantName))
+    .toEqual(['A330-900', 'A320-271N', 'B737-300', 'PA28 CADET', 'C172 K', 'A320', 'A321-211'])
+})
+
+test('Operation kommt vom Flugzeug, vom letzten Flug oder vom gleichen Typ', () => {
+  const plane = (id: string, icaoType: string, operation?: Operation) =>
+    ({ id, updatedAt: '', registration: id, manufacturer: '', type: '', icaoType, operation })
+  const planes = [plane('A', 'A339', 'MP'), plane('B', 'C172'), plane('C', 'PA44')]
+  const flown = [{ ...flight, aircraftId: 'B', operation: 'SP_SE' as const }]
+  const of = (id: string, type: string) => operationOf(id, type, planes, flown)
+  expect([of('A', 'A339'), of('B', 'C172'), of('X', 'A339'), of('Y', 'C172'), of('C', 'PA44'), of('Z', '')])
+    .toEqual(['MP', 'SP_SE', 'MP', 'SP_SE', undefined, undefined])
 })

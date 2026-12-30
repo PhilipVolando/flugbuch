@@ -14,10 +14,9 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
     const airports = await loadAirports().catch(() => undefined)
     await saveDefaults({
       ...d,
-      flightNumber: d.flightNumber.trim().toUpperCase(),
       ownName: (d.ownName ?? '').trim(),
       homeBase: toIcao(d.homeBase ?? '', airports),
-      type: '', registration: '', dep: '', arr: '',
+      flightNumber: '', type: '', registration: '', dep: '', arr: '',
     })
     syncSoon()
     setSaved(true)
@@ -49,10 +48,6 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
               <option value="">None</option>
               {roles.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
-          </label>
-          <label className="field"><span>Flight number</span>
-            <input value={d.flightNumber} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-              onChange={e => set({ flightNumber: e.target.value })} />
           </label>
         </div>
       </section>
