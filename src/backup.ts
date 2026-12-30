@@ -52,7 +52,7 @@ export function parseBackup(text: string): Backup {
 
 /** Wirft, wenn es keine Liste von Unterschriften ist. */
 export function checkSignatures(list: unknown): asserts list is Signature[] {
-  if (!Array.isArray(list) || !list.every(s => isRecord(s) && /^[A-Za-z0-9+/]+=*$/.test(String((s as { png?: unknown }).png))))
+  if (!Array.isArray(list) || !list.every(s => isRecord(s) && /^[A-Za-z0-9+/]*=*$/.test(String((s as { png?: unknown }).png))))
     throw new Error('The signatures cannot be read.')
 }
 

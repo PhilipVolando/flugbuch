@@ -64,6 +64,7 @@ export function App() {
           template={template}
           duty={editing === 'duty'}
           aircraft={aircraft}
+          flights={logbook}
           defaults={defaults}
           onClose={() => setEditing(null)}
         />
@@ -77,7 +78,7 @@ export function App() {
           {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
-          {tab === 'more' && <MoreView aircraft={aircraft} defaults={defaults} expiries={expiries} start={morePage} />}
+          {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} defaults={defaults} expiries={expiries} start={morePage} />}
         </main>
         <nav aria-label="Main">
           <img src={`${import.meta.env.BASE_URL}volando-192.png`} alt="" />

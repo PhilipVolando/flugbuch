@@ -1,3 +1,5 @@
+import { variantName } from './model'
+
 export type Lookup =
   | { status: 'found'; manufacturer: string; type: string; icaoType: string }
   | { status: 'unknown' }
@@ -17,7 +19,7 @@ export async function lookupAircraft(registration: string): Promise<Lookup> {
     return {
       status: 'found',
       manufacturer: String(a.manufacturer ?? ''),
-      type: String(a.type),
+      type: variantName(String(a.type)),
       icaoType: String(a.icao_type ?? ''),
     }
   } catch {

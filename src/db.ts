@@ -32,3 +32,11 @@ export const saveDefaults = (d: Defaults) => db.defaults.put({ ...d, updatedAt: 
 export const deleteFlight = (id: string) => db.flights.update(id, { deleted: true, updatedAt: now() })
 export const saveExpiry = (e: Expiry) => db.expiries.put({ ...e, updatedAt: now() })
 export const deleteExpiry = (id: string) => db.expiries.update(id, { deleted: true, updatedAt: now() })
+
+/** Neue Unterschrift oder Löschung. Der nächste Abgleich überträgt sie. */
+async function putSignature(s: Omit<Signature, 'updatedAt'>) {
+  await db.signatures.put({ ...s, updatedAt: now() })
+  await db.connection.update('github', { signatureSha: '' })
+}
+export const saveSignature = (id: string, png: string, signedAt?: string) => putSignature({ id, png, signedAt })
+export const deleteSignature = (id: string) => putSignature({ id, png: '', deleted: true })

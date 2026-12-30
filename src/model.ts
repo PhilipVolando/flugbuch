@@ -1,4 +1,7 @@
-export type Operation = 'SP_SE' | 'SP_ME' | 'MP'
+export const operations = [
+  ['SP_SE', 'Single-pilot, single-engine'], ['SP_ME', 'Single-pilot, multi-engine'], ['MP', 'Multi-pilot'],
+] as const
+export type Operation = (typeof operations)[number][0]
 
 interface Synced {
   id: string
@@ -53,6 +56,7 @@ export interface Aircraft extends Synced {
   type: string // Modell, zum Beispiel A330 941N
   icaoType: string // Typ nach ICAO Doc 8643, zum Beispiel A339
   fstd?: boolean // Simulator statt Flugzeug
+  operation?: Operation // gilt für neue Flüge mit diesem Flugzeug
 }
 
 /** Nachweis mit Ablaufdatum: Medical, Rating, Sprachlevel oder anderes. */
@@ -65,7 +69,8 @@ export interface Expiry extends Synced {
 
 /** Unterschrift des PIC zu einem Flug, `id` ist die des Flugs. */
 export interface Signature extends Synced {
-  png: string // Base64, Graustufen ohne Transparenz, nicht interlaced
+  png: string // Base64, Graustufen ohne Transparenz, nicht interlaced; leer, wenn gelöscht
+  signedAt?: string // ISO, UTC; fehlt bei übernommenen Unterschriften, dort steht das Datum nur im Bild
 }
 
 export const roles = [
@@ -123,6 +128,26 @@ export const returnFlight = (f: Flight): Flight => ({
   pic: f.pic, copilot: f.copilot, dual: f.dual, instructor: f.instructor,
   ...(f.draft && { draft: { registration: f.draft.registration, type: f.draft.type } }),
 })
+
+/** „A330 900“ wird zu „A330-900“. Bezeichnungen ohne Variantennummer bleiben unverändert. */
+export const variantName = (type: string) => type.trim().replace(/^([A-Z]{0,2}\d{2,3}) (\d\w*)$/i, '$1-$2')
+
+/**
+ * Art der Operation eines Flugzeugs: wie dort hinterlegt, sonst wie auf dem letzten Flug damit,
+ * sonst wie bei anderen eigenen Flugzeugen desselben Typs.
+ */
+export function operationOf(id: string, icaoType: string, aircraft: Aircraft[], flights: Flight[]): Operation | undefined {
+  const own = (key: string) => aircraft.find(a => a.id === key)?.operation ??
+    flights.filter(f => f.kind === 'flight' && !f.draft && f.aircraftId === key)
+      .reduce<Flight | undefined>((a, f) => (!a || f.date > a.date ? f : a), undefined)?.operation
+  const direct = own(id)
+  if (direct || !icaoType) return direct
+  for (const a of aircraft)
+    if (a.icaoType === icaoType && !a.fstd) {
+      const found = own(a.id)
+      if (found) return found
+    }
+}
 
 export const aircraftKey = (registration: string) =>
   registration.toUpperCase().replace(/[^A-Z0-9]/g, '')

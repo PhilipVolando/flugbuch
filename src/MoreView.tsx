@@ -6,7 +6,7 @@ import { CalendarLink } from './CalendarLink'
 import { DefaultsView } from './DefaultsView'
 import { ExpiryView } from './ExpiryView'
 import { SyncSettings } from './SyncSettings'
-import type { Aircraft, Defaults, Expiry } from './model'
+import type { Aircraft, Defaults, Expiry, Flight } from './model'
 import { Icon } from './ui'
 
 export type Page = 'expiries' | 'aircraft' | 'defaults' | 'sync' | 'calendar' | 'files'
@@ -23,8 +23,9 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   ] },
 ]
 
-export function MoreView({ aircraft, defaults, expiries, start }: {
+export function MoreView({ aircraft, flights, defaults, expiries, start }: {
   aircraft: Aircraft[]
+  flights: Flight[]
   defaults: Defaults
   expiries: Expiry[]
   start: Page | null
@@ -41,7 +42,7 @@ export function MoreView({ aircraft, defaults, expiries, start }: {
       <>
         <button className="back" onClick={() => go(null)}><Icon name="back" />More</button>
         {page === 'expiries' && <ExpiryView expiries={expiries} />}
-        {page === 'aircraft' && <AircraftList aircraft={aircraft} />}
+        {page === 'aircraft' && <AircraftList aircraft={aircraft} flights={flights} />}
         {page === 'defaults' && <DefaultsView defaults={defaults} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
         {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}

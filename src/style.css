@@ -242,4 +242,6 @@ input::-webkit-date-and-time-value { text-align: left; }
 .notice { display: block; width: 100%; margin-bottom: 16px; text-align: left; border-color: var(--danger); }
 .notice > span { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
 form.card + .hint, section + .expiries { margin-top: 16px; }
-.signature { display: block; width: 100%; max-width: 320px; background: #fff; border-radius: 10px; }
+.signature { width: 100%; max-width: 320px; background: #fff; border-radius: 10px; overflow: hidden; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.signature img { display: block; width: 100%; pointer-events: none; }
+.pad { display: block; width: 100%; aspect-ratio: 2; background: #fff; border: 1px solid var(--field); border-radius: 10px; touch-action: none; }
