@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { CrewView } from './CrewView'
 import { db } from './db'
+import { ExpiryNotice } from './ExpiryView'
 import { FlightForm } from './FlightForm'
 import { FlightList } from './FlightList'
 import { LimitsView } from './LimitsView'
-import { MoreView } from './MoreView'
+import { MoreView, type Page } from './MoreView'
 import { StatsView } from './StatsView'
 import { startSync } from './sync'
 import { noDefaults, returnFlight, type Flight } from './model'
@@ -19,6 +20,7 @@ const tabs: [Tab, string][] = [
 export function App() {
   const [tab, setTab] = useState<Tab>('flights')
   const [visit, setVisit] = useState(0) // erneutes Antippen eines Reiters führt zu dessen Anfang
+  const [morePage, setMorePage] = useState<Page | null>(null)
   const [editing, setEditing] = useState<Flight | 'new' | 'duty' | null>(null)
   const [template, setTemplate] = useState<Flight>() // Vorlage für einen Rückflug
   const scroll = useRef(0)
@@ -29,13 +31,14 @@ export function App() {
   const aircraft = useLiveQuery(async () =>
     (await db.aircraft.orderBy('id').toArray()).filter(a => !a.deleted))
 
+  const expiries = useLiveQuery(async () => (await db.expiries.toArray()).filter(e => !e.deleted))
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
   useEffect(startSync, [])
   // Nach dem Schließen eines Eintrags geht es an derselben Stelle der Liste weiter.
   useLayoutEffect(() => { window.scrollTo(0, editing ? 0 : scroll.current) }, [editing])
 
-  if (!flights || !aircraft || !defaults) return null
+  if (!flights || !aircraft || !defaults || !expiries) return null
 
   // Standby und andere Dienste stehen nur unter Limits, nicht im Logbuch.
   const logbook = flights.filter(f => f.kind !== 'duty')
@@ -46,8 +49,9 @@ export function App() {
     setEditing(entry)
   }
 
-  function show(next: Tab) {
+  function show(next: Tab, page: Page | null = null) {
     setTab(next)
+    setMorePage(page)
     setVisit(visit + 1)
     window.scrollTo(0, 0)
   }
@@ -66,13 +70,14 @@ export function App() {
       )}
       <div className="app" hidden={Boolean(editing)}>
         <main key={visit}>
+          {tab === 'flights' && <ExpiryNotice expiries={expiries} onOpen={() => show('more', 'expiries')} />}
           {tab === 'flights' &&
             <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open}
               onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
           {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
-          {tab === 'more' && <MoreView aircraft={aircraft} defaults={defaults} />}
+          {tab === 'more' && <MoreView aircraft={aircraft} defaults={defaults} expiries={expiries} start={morePage} />}
         </main>
         <nav aria-label="Main">
           <img src={`${import.meta.env.BASE_URL}volando-192.png`} alt="" />

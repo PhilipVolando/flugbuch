@@ -4,13 +4,15 @@ import { BackupView } from './BackupView'
 import { CalendarFile } from './CalendarFile'
 import { CalendarLink } from './CalendarLink'
 import { DefaultsView } from './DefaultsView'
+import { ExpiryView } from './ExpiryView'
 import { SyncSettings } from './SyncSettings'
-import type { Aircraft, Defaults } from './model'
+import type { Aircraft, Defaults, Expiry } from './model'
 import { Icon } from './ui'
 
-type Page = 'aircraft' | 'defaults' | 'sync' | 'calendar' | 'files'
+export type Page = 'expiries' | 'aircraft' | 'defaults' | 'sync' | 'calendar' | 'files'
 const groups: { title: string; pages: [Page, string, string][] }[] = [
   { title: 'Logbook', pages: [
+    ['expiries', 'Expiry dates', 'Medical, ratings and language proficiency'],
     ['aircraft', 'Aircraft', 'Registrations, types and simulators'],
     ['defaults', 'Defaults', 'Home base, new flights and visible fields'],
   ] },
@@ -21,8 +23,13 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   ] },
 ]
 
-export function MoreView({ aircraft, defaults }: { aircraft: Aircraft[]; defaults: Defaults }) {
-  const [page, setPage] = useState<Page | null>(null)
+export function MoreView({ aircraft, defaults, expiries, start }: {
+  aircraft: Aircraft[]
+  defaults: Defaults
+  expiries: Expiry[]
+  start: Page | null
+}) {
+  const [page, setPage] = useState<Page | null>(start)
 
   function go(next: Page | null) {
     setPage(next)
@@ -33,6 +40,7 @@ export function MoreView({ aircraft, defaults }: { aircraft: Aircraft[]; default
     return (
       <>
         <button className="back" onClick={() => go(null)}><Icon name="back" />More</button>
+        {page === 'expiries' && <ExpiryView expiries={expiries} />}
         {page === 'aircraft' && <AircraftList aircraft={aircraft} />}
         {page === 'defaults' && <DefaultsView defaults={defaults} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}

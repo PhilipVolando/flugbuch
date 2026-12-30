@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { expiryStatus, remaining } from '../src/expiry'
 import { createBackup, mergeBackup, parseBackup } from '../src/backup'
-import { db, deleteFlight, saveFlight } from '../src/db'
+import { db, deleteFlight, saveFlight, saveExpiry } from '../src/db'
 import { lookupAircraft } from '../src/lookup'
 import { aircraftKey, blockTime, formatMinutes, totals, validate, type Flight } from '../src/model'
 
@@ -62,4 +63,21 @@ test('Typ-Abfrage: gefunden, unbekannt, offline', async () => {
   expect((await lookupAircraft('D-TEST')).status).toBe('unknown')
   vi.stubGlobal('fetch', async () => { throw new TypeError('offline') })
   expect((await lookupAircraft('D-TEST')).status).toBe('offline')
+})
+
+test('Ablaufdaten: Status, Reihenfolge und Abgleich mit alten Sicherungen', async () => {
+  const at = (expires: string) => expiryStatus({ expires, remind: 30 }, '2026-03-01')
+  expect([at('2026-02-28'), at('2026-03-01'), at('2026-03-31'), at('2026-04-01'), at('')])
+    .toEqual(['expired', 'due', 'due', 'valid', 'valid'])
+  expect([remaining('2026-02-28', '2026-03-01'), remaining('2026-03-01', '2026-03-01'), remaining('2026-03-31', '2026-03-01')])
+    .toEqual(['Expired 1 day ago', 'Expires today', '30 days left'])
+
+  await saveExpiry({ id: 'e', updatedAt: '', kind: 'medical', name: 'Class 1', expires: '2026-04-01', remind: 30 })
+  const backup = parseBackup(JSON.stringify(await createBackup()))
+  await db.expiries.clear()
+  await mergeBackup(backup)
+  expect((await db.expiries.get('e'))?.name).toBe('Class 1')
+  const { expiries: _, ...old } = backup
+  await mergeBackup(parseBackup(JSON.stringify(old)))
+  expect(await db.expiries.count()).toBe(1)
 })

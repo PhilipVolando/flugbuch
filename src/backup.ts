@@ -1,5 +1,5 @@
 import { db } from './db'
-import type { Aircraft, Defaults, Flight } from './model'
+import type { Aircraft, Defaults, Expiry, Flight } from './model'
 
 export interface Backup {
   app: 'flugbuch'
@@ -8,16 +8,18 @@ export interface Backup {
   flights: Flight[]
   aircraft: Aircraft[]
   defaults: Defaults[]
+  expiries?: Expiry[] // fehlt in älteren Sicherungen
 }
 
 export async function createBackup(): Promise<Backup> {
-  return db.transaction('r', db.flights, db.aircraft, db.defaults, async () => ({
+  return db.transaction('r', db.flights, db.aircraft, db.defaults, db.expiries, async () => ({
     app: 'flugbuch' as const,
     version: 1 as const,
     createdAt: new Date().toISOString(),
     flights: await db.flights.toArray(),
     aircraft: await db.aircraft.toArray(),
     defaults: await db.defaults.toArray(),
+    expiries: await db.expiries.toArray(),
   }))
 }
 
@@ -36,13 +38,14 @@ export function parseBackup(text: string): Backup {
   if (data?.app !== 'flugbuch' || data.version !== 1 ||
       !Array.isArray(data.flights) || !data.flights.every(isRecord) ||
       !Array.isArray(data.aircraft) || !data.aircraft.every(isRecord) ||
-      !Array.isArray(data.defaults) || !data.defaults.every(isRecord))
+      !Array.isArray(data.defaults) || !data.defaults.every(isRecord) ||
+      (data.expiries !== undefined && (!Array.isArray(data.expiries) || !data.expiries.every(isRecord))))
     throw new Error('This file is not a valid backup.')
   return data
 }
 
 /** Der neuere Stand gewinnt. Ein bestätigter oder gelöschter Flug geht aber immer vor einen Entwurf. */
-function isNewer(next: Flight | Aircraft | Defaults, old: Flight | Aircraft | Defaults | undefined) {
+function isNewer(next: Flight | Aircraft | Defaults | Expiry, old: Flight | Aircraft | Defaults | Expiry | undefined) {
   if (!old) return true
   const settled = (x: typeof next) => !('draft' in x && x.draft) || Boolean(x.deleted)
   if (settled(next) !== settled(old)) return settled(next)
@@ -51,7 +54,7 @@ function isNewer(next: Flight | Aircraft | Defaults, old: Flight | Aircraft | De
 
 /** Führt eine Sicherung mit dem Bestand zusammen. */
 export async function mergeBackup(b: Backup): Promise<number> {
-  return db.transaction('rw', db.flights, db.aircraft, db.defaults, async () => {
+  return db.transaction('rw', db.flights, db.aircraft, db.defaults, db.expiries, async () => {
     let changed = 0
     for (const f of b.flights)
       if (isNewer(f, await db.flights.get(f.id))) { await db.flights.put(f); changed++ }
@@ -59,6 +62,8 @@ export async function mergeBackup(b: Backup): Promise<number> {
       if (isNewer(a, await db.aircraft.get(a.id))) { await db.aircraft.put(a); changed++ }
     for (const d of b.defaults)
       if (isNewer(d, await db.defaults.get(d.id))) { await db.defaults.put(d); changed++ }
+    for (const e of b.expiries ?? [])
+      if (isNewer(e, await db.expiries.get(e.id))) { await db.expiries.put(e); changed++ }
     return changed
   })
 }

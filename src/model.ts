@@ -55,6 +55,14 @@ export interface Aircraft extends Synced {
   fstd?: boolean // Simulator statt Flugzeug
 }
 
+/** Nachweis mit Ablaufdatum: Medical, Rating, Sprachlevel oder anderes. */
+export interface Expiry extends Synced {
+  kind: 'medical' | 'rating' | 'language' | 'other'
+  name: string
+  expires: string // YYYY-MM-DD, letzter gültiger Tag; leer bedeutet unbefristet
+  remind: number // Erinnerung so viele Tage vorher
+}
+
 export const roles = [
   ['pic', 'PIC'], ['copilot', 'Co-pilot'], ['dual', 'Dual'], ['instructor', 'Instructor'],
 ] as const
