@@ -15,6 +15,14 @@ export const dutyTypes = [
 ] as const
 export type DutyType = (typeof dutyTypes)[number][0]
 
+/** Ergänzungen zu den Dienstzeitgrenzen, die nicht aus den Zeiten hervorgehen. */
+export interface FtlRules {
+  extraPilots?: 1 | 2 // zusätzliche Flugbesatzung
+  facility?: 1 | 2 | 3 // Klasse des Ruheplatzes nach CS FTL.1.205 (c)
+  extendedFdp?: boolean // Kommandantenentscheidung: längere FDP
+  reducedRest?: boolean // Kommandantenentscheidung: kürzere Ruhe danach
+}
+
 /** Ein Flug, eine Simulatorsitzung oder ein anderer Dienst. Alle Zeiten in UTC, alle Dauern in Minuten. */
 export interface Flight extends Synced {
   kind: 'flight' | 'fstd' | 'duty'
@@ -47,6 +55,7 @@ export interface Flight extends Synced {
   dutyType?: DutyType // nur bei kind 'duty'; off und on sind dort Beginn und Ende
   scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
   nightManual?: boolean // Nachtzeit nicht berechnet, sondern aus einem Import oder von Hand
+  ftl?: FtlRules // Angaben zum Dienst, stehen beim ersten Flug des Dienstes
   /** Gesetzt, solange ein importierter Flug noch nicht bestätigt ist. Zählt nicht zur Flugzeit. */
   draft?: {
     registration: string

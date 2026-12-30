@@ -21,6 +21,7 @@ npm run build    # Ausgabe in dist/
 - Verlauf jeder EASA-Grenze als Graph (Limits, Karte antippen)
 - Crew-Liste, Statistik und EASA-Grenzen für Flugzeit, Dienstzeit, FDP und Ruhe (siehe `src/limits.ts`)
 - Nachtflugzeit immer berechnet, aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`); Starts und Landungen aus PF/PM, Tag oder Nacht nach Sonnenstand
+- Limits mit verstärkter Crew, Ruheeinrichtung, Zeitzonenruhe und Commander’s discretion, Erklärung hinter jedem (i) (`src/RuleInfo.tsx`)
 - Kalenderimport aus einer .ics-Datei (Format von cube.aero); Flüge bleiben Entwürfe, bis sie bestätigt sind
 - Kalender-Link in der App eintragen; GitHub Actions ruft ihn im privaten Repository regelmäßig ab
 - Bestehendes Flugbuch einlesen: PilotLog-Export (JSON oder ZIP), Excel (.xlsx) und CSV, mit Vorschau; erkannte Spaltennamen in `src/importLogbook.ts`

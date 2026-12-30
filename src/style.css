@@ -266,3 +266,14 @@ form.card + .hint, section + .expiries { margin-top: 16px; }
 .signature { width: 100%; max-width: 320px; background: #fff; border-radius: 10px; overflow: hidden; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .signature img { display: block; width: 100%; pointer-events: none; }
 .pad { display: block; width: 100%; aspect-ratio: 2; background: #fff; border: 1px solid var(--field); border-radius: 10px; touch-action: none; }
+
+/* Erklärung zur Regel */
+.with-info { display: inline-flex; align-items: center; gap: 0; }
+h2.with-info, h3.with-info { display: flex; }
+.info { min-height: 0; width: 36px; height: 36px; margin: -10px 0; padding: 0; border: 0; background: none; display: inline-grid; place-items: center; flex: none; }
+.info span { width: 18px; height: 18px; border: 1.5px solid currentColor; border-radius: 50%; color: var(--muted); font: italic 700 12px/15px Georgia, serif; text-align: center; }
+.sheet h3 { margin-top: 18px; }
+.sheet .segments { margin-bottom: 8px; }
+.checks.one { grid-template-columns: 1fr; }
+.sheet { font-weight: 400; font-size: 1rem; }
+.sheet a { color: var(--accent); }
