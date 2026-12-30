@@ -54,6 +54,7 @@ test('Standby und Training mit Uhrzeit werden Dienste, ganze Tage nicht', () => 
   const duties = readFlights(events(
     ['SBY', '20990302T0500', '20990302T1300'], ['ORT', '20990302T2300', '20990303T2300'],
     ['C/I', '20990304T0700', '20990304T0800'], ['SIM', '20990304T0800', '20990304T1200'], ['P/U', '20990305T0700', '20990305T0800'],
+    ...['ORT', 'OFF', 'OFF_2', 'V', 'U'].map((code): [string, string, string] => [code, '20990306T0800', '20990306T1600']),
   ), airports)
   expect(duties.map(d => [d.kind, d.dutyType, d.date, d.off, d.on])).toEqual([
     ['duty', 'standby', '2099-03-02', '05:00', '13:00'], ['duty', 'ground', '2099-03-04', '07:00', '12:00'],
