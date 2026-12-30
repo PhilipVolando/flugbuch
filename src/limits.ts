@@ -212,18 +212,45 @@ const flightRules: Rule[] = [
 ]
 const dutyRules: Rule[] = [days(7, 60), days(14, 110), days(28, 190)]
 
+export interface HistoryDay { date: string; minutes: number; planned: boolean }
+
 export interface LimitStatus {
   name: string
   limit: number
   done: number // bis heute, nur bestätigte Einträge
   peak: number // höchster Wert ab heute einschließlich geplanter Einträge
   peakDate: string
+  history: () => HistoryDay[]
+}
+
+/**
+ * Wert der Grenze an jedem Tag: bis heute nur bestätigte Einträge, ab heute einschließlich geplanter.
+ * Heute steht deshalb zweimal darin. Jedes Fenster endet am betrachteten Tag und wandert nur nach vorn.
+ */
+function historyOf({ inWindow }: Rule, parts: Part[], now: number): HistoryDay[] {
+  const first = parts.reduce((n, p) => p.planned ? n : Math.min(n, p.day), now)
+  const last = parts.reduce((n, p) => Math.max(n, p.day), now)
+  const series = (from: number, to: number, planned: boolean) => {
+    const perDay = new Map<number, number>()
+    for (const p of parts) if (planned || !p.planned) perDay.set(p.day, (perDay.get(p.day) ?? 0) + p.minutes)
+    const result: HistoryDay[] = []
+    let sum = 0
+    let start = parts.reduce((n, p) => Math.min(n, p.day), from)
+    for (let day = start; day <= to; day++) {
+      sum += perDay.get(day) ?? 0
+      while (!inWindow(start, day)) sum -= perDay.get(start++) ?? 0
+      if (day >= from) result.push({ date: toDate(day), minutes: Math.max(0, Math.round(sum)), planned })
+    }
+    return result
+  }
+  return [...series(first, now, false), ...series(now, last, true)]
 }
 
 function evaluate(rules: Rule[], parts: Part[], today: string): LimitStatus[] {
   const now = time(today, '00:00') / DAY
   const ends = [now, ...new Set(parts.filter(p => p.day > now).map(p => p.day))].sort((a, b) => a - b)
-  return rules.map(({ name, limit, inWindow }) => {
+  return rules.map(rule => {
+    const { name, limit, inWindow } = rule
     const sum = (end: number, planned: boolean) => Math.round(
       parts.reduce((n, p) => n + ((planned || !p.planned) && inWindow(p.day, end) ? p.minutes : 0), 0))
     let peak = -1
@@ -232,7 +259,7 @@ function evaluate(rules: Rule[], parts: Part[], today: string): LimitStatus[] {
       const value = sum(day, true)
       if (value > peak) { peak = value; peakDay = day }
     }
-    return { name, limit, done: sum(now, false), peak, peakDate: toDate(peakDay) }
+    return { name, limit, done: sum(now, false), peak, peakDate: toDate(peakDay), history: () => historyOf(rule, parts, now) }
   })
 }
 

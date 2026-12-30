@@ -180,6 +180,27 @@ section.card p { margin: 6px 0; }
 .period strong { text-align: right; }
 .rest { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
 
+.limit-card { position: relative; isolation: isolate; }
+.limit-card h3 { display: flex; justify-content: space-between; }
+.limit-card h3 .icon { width: 20px; height: 20px; color: var(--muted); }
+.limit-card button { z-index: 1; position: absolute; inset: 0; width: 100%; background: none; border: 0; border-radius: 14px; }
+.wide-sheet { width: min(100%, 760px); }
+.sheet header { margin-bottom: 12px; }
+.readout { margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.readout small { display: block; }
+.readout strong { font-size: 1.6rem; letter-spacing: -.02em; }
+.chart { touch-action: pan-y; border-radius: 8px; -webkit-user-select: none; user-select: none; }
+.chart svg { display: block; }
+.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--line); }
+.series { fill: none; stroke: var(--bar); stroke-width: 2; stroke-linejoin: round; }
+.future { stroke-dasharray: 4 4; }
+.fill { fill: var(--bar); opacity: .12; }
+.limit-line { stroke: var(--danger); stroke-width: 1.5; }
+.chart .limit-label { fill: var(--text); font-weight: 600; }
+.cursor { stroke: var(--muted); }
+.chart circle { fill: var(--bar); stroke: var(--card); stroke-width: 2; }
+
 /* Crew */
 .people { list-style: none; margin: 16px 0 0; padding: 0; }
 .people > li + li { margin-top: 8px; }

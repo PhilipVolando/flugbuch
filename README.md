@@ -18,6 +18,7 @@ npm run build    # Ausgabe in dist/
 - Standardwerte für neue Flüge, einzelne Felder ausblendbar
 - PDF-Export nach AMC1 FCL.050 mit Seitensummen, PICUS-Spalte und Unterschriften (`src/exportPdf.ts`)
 - Ablaufdaten für Medical, Ratings, Sprachlevel und anderes mit Hinweis beim Öffnen
+- Verlauf jeder EASA-Grenze als Graph (Limits, Karte antippen)
 - Crew-Liste, Statistik und EASA-Grenzen für Flugzeit, Dienstzeit, FDP und Ruhe (siehe `src/limits.ts`)
 - Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
 - Kalenderimport aus einer .ics-Datei (Format von cube.aero); Flüge bleiben Entwürfe, bis sie bestätigt sind

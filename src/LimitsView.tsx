@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { buildDuties, dutyLimits, flightTimeLimits, maxStandby, type Duty, type LimitStatus } from './limits'
 import { blockTime, defaultPostFlight, dutyTypes, formatMinutes, showDate, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
-import { Segments } from './ui'
+import { LimitHistory } from './LimitHistory'
+import { Icon, Segments } from './ui'
 
-function LimitCard({ status: l }: { status: LimitStatus }) {
+function LimitCard({ status: l, onShow }: { status: LimitStatus; onShow: () => void }) {
   const share = (minutes: number) => `${Math.min(100, (minutes / l.limit) * 100)}%`
   return (
-    <section className="card">
-      <h3>{l.name}</h3>
+    <section className="card limit-card">
+      <h3>{l.name}<Icon name="stats" /></h3>
+      <button aria-label={`Show history: ${l.name}`} onClick={onShow} />
       <p className="limit"><strong>{formatMinutes(l.done)}</strong> of {formatMinutes(l.limit)}</p>
       <div className="meter" role="meter" aria-label={l.name} aria-valuemin={0} aria-valuemax={l.limit} aria-valuenow={Math.min(l.done, l.limit)}
         aria-valuetext={`${formatMinutes(l.done)} of ${formatMinutes(l.limit)}`}>
@@ -97,6 +99,7 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   onNew: () => void
 }) {
   const [view, setView] = useState<'limits' | 'duties'>('limits')
+  const [shown, setShown] = useState<{ group: 'flight' | 'duty'; name: string } | null>(null)
   const [airports, setAirports] = useState<Airports>()
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
   const now = Date.now()
@@ -105,6 +108,13 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   const duties = buildDuties(flights, { homeBase: defaults.homeBase, postFlight, airports })
   const upcoming = duties.filter(d => d.end >= now)
   const recent = duties.filter(d => d.end < now && d.start > now - 28 * 86_400_000).reverse()
+  const limits = { flight: flightTimeLimits(flights, today), duty: dutyLimits(duties, today) }
+  const cards = (group: 'flight' | 'duty') => (
+    <div className="cards">
+      {limits[group].map(l => <LimitCard key={l.name} status={l} onShow={() => setShown({ group, name: l.name })} />)}
+    </div>
+  )
+  const history = shown && limits[shown.group].find(l => l.name === shown.name)
   const card = (d: Duty) =>
     <DutyCard key={d.entries[0].id} duty={d} next={duties[duties.indexOf(d) + 1]} onOpen={onOpen} />
   return (
@@ -114,10 +124,13 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
       <Segments label="View" value={view} onChange={setView} items={[['limits', 'Hours'], ['duties', 'Duties and rest']]} />
       {view === 'limits' && <>
         <h2>Flight time</h2>
-        <div className="cards">{flightTimeLimits(flights, today).map(l => <LimitCard key={l.name} status={l} />)}</div>
+        {cards('flight')}
         <h2>Duty time</h2>
-        <div className="cards">{dutyLimits(duties, today).map(l => <LimitCard key={l.name} status={l} />)}</div>
+        {cards('duty')}
       </>}
+      {history && <LimitHistory status={history} today={today} onClose={() => setShown(null)}
+        note={shown.group === 'duty' && duties.some(d => d.reportMissing)
+          ? 'Some flights have no report time. Their duty counts from off-block, so past values may be too low.' : undefined} />}
       {view === 'duties' && <>
         {upcoming.length + recent.length === 0 && <p className="hint">No upcoming duties and none in the last 28 days.</p>}
         {upcoming.length > 0 && <h2>Upcoming duties</h2>}
