@@ -18,6 +18,7 @@ npm run build    # Ausgabe in dist/
 - Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
 - Kalenderimport aus einer .ics-Datei (Format von cube.aero); Flüge bleiben Entwürfe, bis sie bestätigt sind
 - Kalender-Link in der App eintragen; GitHub Actions ruft ihn im privaten Repository regelmäßig ab
+- Bestehendes Flugbuch einlesen: PilotLog-Export (JSON oder ZIP), Excel (.xlsx) und CSV, mit Vorschau; erkannte Spaltennamen in `src/importLogbook.ts`
 - Automatischer Abgleich zwischen Geräten über ein eigenes privates GitHub-Repository
 - Sicherung als Datei speichern und einlesen
 
