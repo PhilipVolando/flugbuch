@@ -1,13 +1,12 @@
 import { useState, type ChangeEvent } from 'react'
 import { importCalendar } from './calendar'
 import { syncSoon } from './sync'
-import { blockTime, formatMinutes, totals, type Aircraft, type Flight } from './model'
+import { blockTime, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
 
-const showDate = (iso: string) => iso.split('-').reverse().join('.')
-
-export function FlightList({ flights, aircraft, onOpen, onNew }: {
+export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
   flights: Flight[]
   aircraft: Aircraft[]
+  defaults: Defaults
   onOpen: (f: Flight) => void
   onNew: () => void
 }) {
@@ -28,12 +27,12 @@ export function FlightList({ flights, aircraft, onOpen, onNew }: {
       setMessage((err as Error).message)
     }
   }
-  const summary: [string, string][] = [
-    ['Gesamt', formatMinutes(t.total)], ['PIC', formatMinutes(t.pic)],
-    ['Copilot', formatMinutes(t.copilot)], ['Schüler', formatMinutes(t.dual)],
-    ['Lehrer', formatMinutes(t.instructor)], ['Nacht', formatMinutes(t.night)],
-    ['IFR', formatMinutes(t.ifr)], ['Simulator', formatMinutes(t.fstd)],
-    ['Landungen', String(t.landings)],
+  const hidden = defaults.hidden ?? []
+  const summary = [
+    ['Gesamt', formatMinutes(t.total)], ['Nacht', formatMinutes(t.night)],
+    ...[...roles, ['ifr', 'IFR'] as const].filter(([key]) => !hidden.includes(key))
+      .map(([key, label]) => [label, formatMinutes(t[key])]),
+    ['Simulator', formatMinutes(t.fstd)], ['Landungen', String(t.landings)],
   ]
   return (
     <>
@@ -76,9 +75,7 @@ export function FlightList({ flights, aircraft, onOpen, onNew }: {
                 <span>
                   <strong>{f.kind === 'fstd' ? 'Simulator' : `${f.dep} – ${f.arr}`}</strong>
                   <small>
-                    {showDate(f.date)} · {f.flightNumber && `${f.flightNumber} · `}{f.kind === 'fstd'
-                      ? f.fstdType
-                      : `${a?.registration ?? ''} ${a?.icaoType || a?.type || 'Typ fehlt'}`}
+                    {showDate(f.date)} · {f.flightNumber && `${f.flightNumber} · `}{`${a?.registration ?? ''} ${a?.icaoType || a?.type || 'Typ fehlt'}`}
                   </small>
                 </span>
                 <span className="time">{formatMinutes(f.total)}</span>

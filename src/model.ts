@@ -28,8 +28,9 @@ export interface Flight extends Synced {
   copilot: number
   dual: number
   instructor: number
-  fstdType: string
   remarks: string
+  scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
+  nightManual?: boolean // Nachtzeit von Hand geändert, sonst berechnet
   /** Gesetzt, solange ein importierter Flug noch nicht bestätigt ist. Zählt nicht zur Flugzeit. */
   draft?: { registration: string; type: string }
 }
@@ -39,12 +40,19 @@ export interface Aircraft extends Synced {
   manufacturer: string
   type: string // Modell, zum Beispiel A330 941N
   icaoType: string // Typ nach ICAO Doc 8643, zum Beispiel A339
+  fstd?: boolean // Simulator statt Flugzeug
 }
 
 export const roles = [
   ['pic', 'PIC'], ['copilot', 'Copilot'], ['dual', 'Schüler (Dual)'], ['instructor', 'Lehrer'],
 ] as const
 export type Role = (typeof roles)[number][0]
+
+/** Felder, die sich ausblenden lassen. */
+export const optionalFields = [
+  ...roles, ['ifr', 'IFR'], ['flightNumber', 'Flugnummer'], ['crew', 'Crew'], ['model', 'Modell'],
+] as const
+export type Optional = (typeof optionalFields)[number][0]
 
 /** Vorbelegung für neue Flüge. */
 export interface Defaults extends Synced {
@@ -54,6 +62,8 @@ export interface Defaults extends Synced {
   registration: string
   dep: string
   arr: string
+  ownName?: string // wird in der Crew-Liste ausgelassen
+  hidden?: Optional[] // ausgeblendete Felder
 }
 
 export const noDefaults: Defaults = {
@@ -65,11 +75,33 @@ export const emptyFlight = (): Flight => ({
   date: new Date().toISOString().slice(0, 10),
   flightNumber: '', dep: '', off: '', arr: '', on: '', aircraftId: '', operation: 'SP_SE', total: 0, picName: '', crew: '',
   landingsDay: 0, landingsNight: 0, night: 0, ifr: 0,
-  pic: 0, copilot: 0, dual: 0, instructor: 0, fstdType: '', remarks: '',
+  pic: 0, copilot: 0, dual: 0, instructor: 0, remarks: '',
 })
 
 export const aircraftKey = (registration: string) =>
   registration.toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+/** Erkennt Simulatoren an ihrer Kennung, etwa „DE-1A-123“ oder „FFS 1“. Muster geschätzt, daher im Eintrag änderbar. */
+export const looksLikeFstd = (registration: string) =>
+  /^([A-Z]{2}-\d[A-Z]-\d+|EU-[A-Z]\d{3,}|(SIM|FFS|FTD|FNPT|BITD|FSTD)([-_ \d].*)?)$/.test(registration.trim().toUpperCase())
+
+/** „MUSTER, ERIKA ANNA“ wird zu „Erika Anna Muster“. */
+export function properName(name: string) {
+  const [last, first] = name.split(',').map(part => part.trim())
+  return (first ? `${first} ${last}` : last).toLowerCase()
+    .replace(/(^|[\s\-'’])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase())
+}
+
+/** Crew eines Flugs. Je Zeile steht optional zuerst die Position in Großbuchstaben. Ohne Crew zählt der PIC. */
+export function crewMembers(f: Flight) {
+  const members = (f.crew ?? '').split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+    const match = /^([A-Z]{2,3}) (.+)$/.exec(line)
+    return match ? { position: match[1], name: match[2] } : { position: '', name: line }
+  })
+  return members.length || !f.picName ? members : [{ position: 'PIC', name: f.picName }]
+}
+
+export const showDate = (iso: string) => iso.split('-').reverse().join('.')
 
 export const cleanRegistration = (registration: string) =>
   registration.toUpperCase().replace(/\s/g, '')
@@ -92,7 +124,7 @@ export function validate(f: Flight): string[] {
   const errors: string[] = []
   if (!f.date) errors.push('Datum fehlt.')
   if (f.kind === 'fstd') {
-    if (!f.fstdType.trim()) errors.push('Simulatortyp fehlt.')
+    if (!f.aircraftId) errors.push('Kennung des Simulators fehlt.')
     if (f.total <= 0) errors.push('Dauer der Sitzung fehlt.')
     return errors
   }

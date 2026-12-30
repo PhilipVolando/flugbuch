@@ -2,18 +2,26 @@ import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AircraftList } from './AircraftList'
 import { BackupView } from './BackupView'
+import { CrewView } from './CrewView'
 import { DefaultsView } from './DefaultsView'
 import { db } from './db'
 import { FlightForm } from './FlightForm'
 import { FlightList } from './FlightList'
+import { LimitsView } from './LimitsView'
+import { StatsView } from './StatsView'
 import { startSync } from './sync'
 import { noDefaults, type Flight } from './model'
 
-type Tab = 'flights' | 'aircraft' | 'defaults' | 'backup'
-const tabs: [Tab, string][] = [['flights', 'Flüge'], ['aircraft', 'Flugzeuge'], ['defaults', 'Standards'], ['backup', 'Daten']]
+type Tab = 'flights' | 'crew' | 'stats' | 'limits' | 'more'
+const tabs: [Tab, string][] = [
+  ['flights', 'Flüge'], ['crew', 'Crew'], ['stats', 'Statistik'], ['limits', 'Limits'], ['more', 'Mehr'],
+]
+type More = 'aircraft' | 'defaults' | 'backup'
+const morePages: [More, string][] = [['aircraft', 'Flugzeuge'], ['defaults', 'Standards'], ['backup', 'Daten']]
 
 export function App() {
   const [tab, setTab] = useState<Tab>('flights')
+  const [more, setMore] = useState<More>('aircraft')
   const [editing, setEditing] = useState<Flight | 'new' | null>(null)
   const flights = useLiveQuery(async () =>
     (await db.flights.toArray())
@@ -42,10 +50,20 @@ export function App() {
     <>
       <main>
         {tab === 'flights' &&
-          <FlightList flights={flights} aircraft={aircraft} onOpen={setEditing} onNew={() => setEditing('new')} />}
-        {tab === 'aircraft' && <AircraftList aircraft={aircraft} />}
-        {tab === 'defaults' && <DefaultsView defaults={defaults} />}
-        {tab === 'backup' && <BackupView />}
+          <FlightList flights={flights} aircraft={aircraft} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('new')} />}
+        {tab === 'crew' && <CrewView flights={flights} ownName={defaults.ownName ?? ''} />}
+        {tab === 'stats' && <StatsView flights={flights} aircraft={aircraft} />}
+        {tab === 'limits' && <LimitsView flights={flights} />}
+        {tab === 'more' && <>
+          <div className="pages">
+            {morePages.map(([key, label]) => (
+              <button key={key} aria-current={more === key ? 'page' : undefined} onClick={() => setMore(key)}>{label}</button>
+            ))}
+          </div>
+          {more === 'aircraft' && <AircraftList aircraft={aircraft} />}
+          {more === 'defaults' && <DefaultsView defaults={defaults} />}
+          {more === 'backup' && <BackupView />}
+        </>}
       </main>
       <nav>
         {tabs.map(([key, label]) => (

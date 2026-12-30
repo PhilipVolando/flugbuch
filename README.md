@@ -13,7 +13,8 @@ npm run build    # Ausgabe in dist/
 
 - Flüge und Simulatorsitzungen eintragen, bearbeiten, löschen
 - Flugzeuge mit Kennung; Typ-Abfrage bei adsbdb.com beim ersten Eintrag
-- Standardwerte für neue Flüge
+- Standardwerte für neue Flüge, einzelne Felder ausblendbar
+- Crew-Liste, Statistik und Flugzeitgrenzen nach ORO.FTL.210 (b)
 - Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
 - Kalenderimport aus einer .ics-Datei (Format von cube.aero); Flüge bleiben Entwürfe, bis sie bestätigt sind
 - Kalender-Link in der App eintragen; GitHub Actions ruft ihn im privaten Repository regelmäßig ab

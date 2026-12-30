@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { importCalendar, readFlights } from '../src/calendar'
 import { db, deleteFlight, saveFlight } from '../src/db'
 import { totals } from '../src/model'
@@ -14,17 +14,21 @@ const ics = (off = '081500') => [
   `DTSTART:20260305T${off}Z`, 'DTEND:20260305T164000Z', 'END:VEVENT', 'END:VCALENDAR',
 ].join('\r\n')
 
-beforeEach(() => db.flights.clear())
+const airports = { positions: {}, iata: { AAA: 'XAAA' } }
+beforeEach(async () => {
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify(airports)))
+  await db.flights.clear()
+})
 
 test('Flug mit Kapitän als PIC und ganzer Crew', () => {
-  const [f, ...rest] = readFlights(ics())
+  const [f, ...rest] = readFlights(ics(), airports)
   expect(rest).toEqual([])
   expect(f).toMatchObject({
-    date: '2026-03-05', flightNumber: 'XX100', dep: 'AAA', off: '08:15', arr: 'BBB', on: '16:40',
-    operation: 'MP', picName: 'MUSTER, ERIKA', draft: { registration: 'D-ABCD', type: 'A339' },
-    crew: 'CP MUSTER, ERIKA\nFO BEISPIEL, MAX\nPU TEST, ANNA MARIA',
+    date: '2026-03-05', flightNumber: 'XX100', dep: 'XAAA', off: '08:15', arr: 'BBB', on: '16:40',
+    operation: 'MP', picName: 'Erika Muster', scheduled: { off: '08:15', on: '16:40' }, draft: { registration: 'D-ABCD', type: 'A339' },
+    crew: 'CP Erika Muster\nFO Max Beispiel\nPU Anna Maria Test',
   })
-  expect(() => readFlights('kein Kalender')).toThrow()
+  expect(() => readFlights('kein Kalender', airports)).toThrow()
 })
 
 test('Erneuter Import ändert nur Entwürfe', async () => {

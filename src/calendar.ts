@@ -1,5 +1,6 @@
 import { db, saveFlight } from './db'
-import { emptyFlight, type Flight } from './model'
+import { emptyFlight, properName, type Flight } from './model'
+import { loadAirports, toIcao, type Airports } from './night'
 
 /** Zerlegt eine .ics-Datei in Termine (RFC 5545: Folgezeilen beginnen mit Leerzeichen). */
 function readEvents(ics: string): Record<string, string>[] {
@@ -29,7 +30,7 @@ const utc = (value = '') => {
 }
 
 /** Liest Flüge aus dem Kalender von cube.aero. Andere Termine werden ausgelassen. */
-export function readFlights(ics: string): Flight[] {
+export function readFlights(ics: string, airports: Airports): Flight[] {
   if (!ics.trimStart().startsWith('BEGIN:VCALENDAR')) throw new Error('Die Datei ist kein Kalender.')
   const flights: Flight[] = []
   for (const event of readEvents(ics)) {
@@ -41,13 +42,14 @@ export function readFlights(ics: string): Flight[] {
     const plane = lines.map(l => /^([A-Z0-9-]{4,7}) \((\w{3,4})\)$/.exec(l)).find(Boolean)
     // Personalnummer und Heimatbasis werden nicht übernommen.
     const crew = lines.map(l => /^([A-Z]{2,3}) \w*\d\w* (.+?)(?: \([A-Z]{3}\))?$/.exec(l))
-      .filter(m => m !== null).map(m => ({ position: m[1], name: m[2] }))
+      .filter(m => m !== null).map(m => ({ position: m[1], name: properName(m[2]) }))
     const number = flight[1].replace(' ', '')
     flights.push({
       ...emptyFlight(),
       id: `ics-${start.date}-${number}-${flight[2]}`,
       date: start.date, flightNumber: number,
-      dep: flight[2], off: start.time, arr: flight[3], on: end.time,
+      dep: toIcao(flight[2], airports), off: start.time, arr: toIcao(flight[3], airports), on: end.time,
+      scheduled: { off: start.time, on: end.time },
       operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
       picName: crew.find(c => c.position === 'CP')?.name ?? '',
       crew: crew.map(c => `${c.position} ${c.name}`).join('\n'),
@@ -59,8 +61,9 @@ export function readFlights(ics: string): Flight[] {
 
 /** Legt Entwürfe an oder aktualisiert sie. Bestätigte und gelöschte Flüge bleiben unverändert. */
 export async function importCalendar(ics: string) {
-  const flights = readFlights(ics)
-  const same = (a: Flight, b: Flight) => a.date === b.date && a.dep === b.dep && a.flightNumber === b.flightNumber
+  const flights = readFlights(ics, await loadAirports())
+  const same = (a: Flight, b: Flight) => 
+    a.id === b.id || (a.date === b.date && a.dep === b.dep && a.flightNumber === b.flightNumber)
   return db.transaction('rw', db.flights, async () => {
     const existing = await db.flights.toArray()
     let saved = 0

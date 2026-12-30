@@ -51,10 +51,21 @@ export function nightMinutes(date: string, off: string, total: number, from: Pos
   return night
 }
 
-let airports: Promise<Record<string, Position>> | undefined
+export interface Airports {
+  positions: Record<string, Position>
+  iata: Record<string, string>
+}
 
-/** Flugplätze nach ICAO- oder IATA-Code. Die Datei liegt in der App und ist offline verfügbar. */
-export function loadAirports() {
+/** Übersetzt einen IATA-Code in den ICAO-Code. Unbekanntes bleibt unverändert. */
+export function toIcao(code: string, airports: Airports | undefined) {
+  const clean = code.trim().toUpperCase()
+  return airports?.iata[clean] ?? clean
+}
+
+let airports: Promise<Airports> | undefined
+
+/** Flugplatzdaten. Die Datei liegt in der App und ist offline verfügbar. */
+export function loadAirports(): Promise<Airports> {
   airports ??= fetch(`${import.meta.env.BASE_URL}airports.json`).then(r => {
     if (!r.ok) throw new Error('airports.json fehlt')
     return r.json()

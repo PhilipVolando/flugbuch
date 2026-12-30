@@ -9,7 +9,7 @@ const flight: Flight = {
   id: 'a', updatedAt: '2026-01-01T00:00:00.000Z', kind: 'flight', date: '2026-01-01',
   flightNumber: '', dep: 'AAA', off: '20:00', arr: 'BBB', on: '03:30', aircraftId: 'DTEST', operation: 'MP',
   total: 450, picName: 'Test', crew: '', landingsDay: 0, landingsNight: 1, night: 450, ifr: 450,
-  pic: 0, copilot: 450, dual: 0, instructor: 0, fstdType: '', remarks: '',
+  pic: 0, copilot: 450, dual: 0, instructor: 0, remarks: '',
 }
 
 beforeEach(async () => { await db.flights.clear(); await db.aircraft.clear() })
