@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { mergeBackup } from '../src/backup'
 import { db, deleteFlight, saveFlight } from '../src/db'
 import { emptyFlight } from '../src/model'
-import { connect, sync } from '../src/sync'
+import { connect, saveCalendarUrl, sync } from '../src/sync'
 
 let files: Record<string, { sha: string; text: string }>
 let isPrivate: boolean
@@ -68,6 +68,13 @@ test('Schlüssel landet nicht im Repository, öffentliches Repository wird abgel
   expect(files['flugbuch.json'].text).not.toContain('GEHEIM')
   isPrivate = false
   await expect(connect('me/data', 'key')).rejects.toThrow('öffentlich')
+})
+
+test('Kalender-Link wird abgelegt, ungültiger abgelehnt', async () => {
+  conflicts = 1
+  await saveCalendarUrl(' webcal://example.org/a.ics ')
+  expect(files['kalender-url.txt'].text).toBe('https://example.org/a.ics\n')
+  await expect(saveCalendarUrl('http://example.org/a.ics')).rejects.toThrow('https://')
 })
 
 test('Bestätigter Flug geht vor einen neueren Entwurf', async () => {

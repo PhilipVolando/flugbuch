@@ -8,6 +8,7 @@ import { db } from './db'
  */
 const DATA = 'flugbuch.json'
 const CALENDAR = 'kalender.ics'
+const CALENDAR_URL = 'kalender-url.txt'
 
 class HttpError extends Error {
   constructor(public status: number) { super(`GitHub antwortet mit Fehler ${status}.`) }
@@ -42,6 +43,36 @@ function toBase64(text: string) {
   return btoa(binary)
 }
 
+const write = (repo: string, token: string, file: string, text: string, sha?: string) =>
+  github(`${repo}/contents/${file}`, token, {
+    method: 'PUT',
+    body: JSON.stringify({ message: 'Abgleich', content: toBase64(text), sha }),
+  })
+
+// 409/422: Ein anderes Gerät oder der Kalenderabruf war schneller.
+const isConflict = (e: unknown) => e instanceof HttpError && (e.status === 409 || e.status === 422)
+
+/** Legt den Kalender-Link im privaten Repository ab. Dort startet das den Abruf. */
+export async function saveCalendarUrl(input: string) {
+  const c = await db.connection.get('github')
+  if (!c) throw new Error('Bitte zuerst den Abgleich verbinden.')
+  const url = input.trim().replace(/^webcal:/i, 'https:')
+  if (!/^https:\/\/[^\s"\\]+$/.test(url) || !URL.canParse(url))
+    throw new Error('Bitte einen vollständigen Link eintragen, der mit https:// beginnt.')
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const old = await read(c.repo, c.token, CALENDAR_URL)
+      if (old?.text.trim() !== url) await write(c.repo, c.token, CALENDAR_URL, `${url}\n`, old?.sha)
+      break
+    } catch (e) {
+      if (isConflict(e) && attempt < 4) continue
+      throw new Error(e instanceof HttpError ? e.message : 'GitHub ist gerade nicht erreichbar.')
+    }
+  }
+  // Der Abruf bei GitHub dauert etwa eine Minute.
+  for (const seconds of [45, 90, 180]) setTimeout(() => void sync(), seconds * 1000)
+}
+
 /** Prüft beim Verbinden, dass das Repository erreichbar und wirklich privat ist. */
 export async function connect(repo: string, token: string) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Bitte das Repository als „name/repository“ eintragen.')
@@ -71,13 +102,10 @@ async function syncOnce() {
     const text = JSON.stringify({ createdAt: '', ...local }, null, 1)
     if (text !== remote?.text) {
       try {
-        await github(`${c.repo}/contents/${DATA}`, c.token, {
-          method: 'PUT',
-          body: JSON.stringify({ message: 'Abgleich', content: toBase64(text), sha: remote?.sha }),
-        })
+        await write(c.repo, c.token, DATA, text, remote?.sha)
       } catch (e) {
-        // 409/422: Ein anderes Gerät war schneller. Neu laden und zusammenführen.
-        if (e instanceof HttpError && (e.status === 409 || e.status === 422) && attempt < 4) continue
+        // Neu laden und zusammenführen.
+        if (isConflict(e) && attempt < 4) continue
         throw e
       }
     }

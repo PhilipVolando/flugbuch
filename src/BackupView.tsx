@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
+import { CalendarLink } from './CalendarLink'
 import { SyncSettings } from './SyncSettings'
 import { syncSoon } from './sync'
 import { createBackup, mergeBackup, parseBackup } from './backup'
@@ -45,6 +46,8 @@ export function BackupView() {
       <header><h1>Daten</h1></header>
       <h2>Abgleich zwischen Geräten</h2>
       <SyncSettings />
+      <h2>Kalender</h2>
+      <CalendarLink />
       <h2>Sicherung als Datei</h2>
       <p>Ohne Abgleich liegen deine Einträge nur auf diesem Gerät. Speichere dann regelmäßig eine Sicherung.</p>
       <button className="primary wide" onClick={save}>Sicherung speichern</button>
