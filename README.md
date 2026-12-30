@@ -1,0 +1,27 @@
+# Flugbuch
+
+Privates Flugbuch als Web-App. Läuft offline, alle Einträge liegen auf dem Gerät (IndexedDB).
+
+```
+npm install
+npm run dev      # lokal starten
+npm test         # Tests
+npm run build    # Ausgabe in dist/
+```
+
+## Stand
+
+- Flüge und Simulatorsitzungen eintragen, bearbeiten, löschen
+- Flugzeuge mit Kennung; Typ-Abfrage bei adsbdb.com beim ersten Eintrag
+- Standardwerte für neue Flüge
+- Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
+- Kalenderimport aus einer .ics-Datei (Format von cube.aero); Flüge bleiben Entwürfe, bis sie bestätigt sind
+- Automatischer Abgleich zwischen Geräten über ein eigenes privates GitHub-Repository
+- Sicherung als Datei speichern und einlesen
+
+Flugplatzdaten: [OurAirports](https://ourairports.com/data/), erzeugt mit `scripts/airports.py`.
+
+Zeiten in UTC, Dauern in Minuten. Jeder Eintrag hat `id`, `updatedAt` und `deleted` für den späteren Abgleich zwischen Geräten.
+Jeder Push auf `main` veröffentlicht die App über GitHub Pages. Der Zugangsschlüssel für den Abgleich bleibt auf dem Gerät.
+
+Dieses Repository ist öffentlich: Dienstpläne, Kalenderdateien, Sicherungen und Schlüssel gehören nicht hinein.

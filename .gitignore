@@ -1,0 +1,7 @@
+node_modules
+dist
+*.pdf
+*.ics
+flugbuch-sicherung*.json
+.env*
+.DS_Store

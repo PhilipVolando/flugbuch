@@ -1,0 +1,82 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { mergeBackup } from '../src/backup'
+import { db, deleteFlight, saveFlight } from '../src/db'
+import { emptyFlight } from '../src/model'
+import { connect, sync } from '../src/sync'
+
+let files: Record<string, { sha: string; text: string }>
+let isPrivate: boolean
+let conflicts: number
+let puts: number
+
+/** Nachgebildetes GitHub mit den vier verwendeten Aufrufen. */
+const github = async (url: string, init: RequestInit) => {
+  const path = url.replace('https://api.github.com/repos/me/data', '')
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  if (path === '') return json({ private: isPrivate })
+  if (path.startsWith('/git/blobs/'))
+    return new Response(Object.values(files).find(f => f.sha === path.slice(11))!.text)
+  const name = path.replace('/contents/', '')
+  if (init.method !== 'PUT') return files[name] ? json({ sha: files[name].sha }) : json({}, 404)
+  const body = JSON.parse(String(init.body))
+  if (conflicts-- > 0) return json({}, 409)
+  if (files[name]?.sha !== body.sha) return json({}, 409)
+  puts++
+  files[name] = { sha: `sha${puts}`, text: new TextDecoder().decode(Uint8Array.from(atob(body.content), c => c.charCodeAt(0))) }
+  return json({})
+}
+
+const clearDevice = async () => { await db.flights.clear(); await db.aircraft.clear(); await db.defaults.clear() }
+const flight = { ...emptyFlight(), id: 'a', remarks: 'Übung' }
+
+beforeEach(async () => {
+  files = {}; isPrivate = true; conflicts = 0; puts = 0
+  vi.stubGlobal('fetch', github)
+  await clearDevice()
+  await connect('me/data', 'key')
+})
+
+test('Eintrag und Löschung kommen auf dem zweiten Gerät an', async () => {
+  await saveFlight(flight)
+  await sync()
+  await clearDevice()
+  await sync()
+  expect((await db.flights.get('a'))?.remarks).toBe('Übung')
+  await new Promise(r => setTimeout(r, 5))
+  await deleteFlight('a')
+  await sync()
+  await clearDevice()
+  await sync()
+  expect((await db.flights.get('a'))?.deleted).toBe(true)
+})
+
+test('Ohne Änderung wird nichts geschrieben, bei Konflikt neu versucht', async () => {
+  conflicts = 1
+  await saveFlight(flight)
+  await sync()
+  expect(puts).toBe(1)
+  await sync()
+  expect(puts).toBe(1)
+  expect((await db.connection.get('github'))?.error).toBe('')
+})
+
+test('Schlüssel landet nicht im Repository, öffentliches Repository wird abgelehnt', async () => {
+  await db.connection.update('github', { token: 'GEHEIM' })
+  await saveFlight(flight)
+  await sync()
+  expect(files['flugbuch.json'].text).not.toContain('GEHEIM')
+  isPrivate = false
+  await expect(connect('me/data', 'key')).rejects.toThrow('öffentlich')
+})
+
+test('Bestätigter Flug geht vor einen neueren Entwurf', async () => {
+  const draft = { registration: 'D-TEST', type: '' }
+  await db.flights.put({ ...flight, updatedAt: '2026-01-01T00:00:00.000Z' })
+  const backup = (f: object) => ({
+    app: 'flugbuch' as const, version: 1 as const, createdAt: '', aircraft: [], defaults: [],
+    flights: [{ ...flight, ...f }],
+  })
+  await mergeBackup(backup({ updatedAt: '2026-02-01T00:00:00.000Z', draft }))
+  expect((await db.flights.get('a'))?.draft).toBeUndefined()
+})

@@ -1,0 +1,70 @@
+import { db, saveFlight } from './db'
+import { emptyFlight, type Flight } from './model'
+
+/** Zerlegt eine .ics-Datei in Termine (RFC 5545: Folgezeilen beginnen mit Leerzeichen). */
+function readEvents(ics: string): Record<string, string>[] {
+  const events: Record<string, string>[] = []
+  let current: Record<string, string> | null = null
+  for (const line of ics.replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    if (line === 'BEGIN:VEVENT') current = {}
+    else if (line === 'END:VEVENT') { if (current) events.push(current); current = null }
+    else if (current) {
+      const match = /^([A-Z-]+)[^:]*:(.*)$/.exec(line)
+      if (match) current[match[1]] = match[2]
+        .replace(/\\([nN,;\\])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c))
+    }
+  }
+  return events
+}
+
+const utc = (value = '') => {
+  const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)\d\dZ$/.exec(value)
+  return m && { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` }
+}
+
+/** Liest Flüge aus dem Kalender von cube.aero. Andere Termine werden ausgelassen. */
+export function readFlights(ics: string): Flight[] {
+  if (!ics.trimStart().startsWith('BEGIN:VCALENDAR')) throw new Error('Die Datei ist kein Kalender.')
+  const flights: Flight[] = []
+  for (const event of readEvents(ics)) {
+    const flight = /^([A-Z0-9]{2} ?\d{1,4}[A-Z]?) ([A-Z]{3,4})-([A-Z]{3,4})$/.exec(event.SUMMARY?.trim() ?? '')
+    const start = utc(event.DTSTART)
+    const end = utc(event.DTEND)
+    if (!flight || !start || !end) continue
+    const lines = (event.DESCRIPTION ?? '').split('\n').map(l => l.trim())
+    const plane = lines.map(l => /^([A-Z0-9-]{4,7}) \((\w{3,4})\)$/.exec(l)).find(Boolean)
+    // Personalnummer und Heimatbasis werden nicht übernommen.
+    const crew = lines.map(l => /^([A-Z]{2,3}) \w*\d\w* (.+?)(?: \([A-Z]{3}\))?$/.exec(l))
+      .filter(m => m !== null).map(m => ({ position: m[1], name: m[2] }))
+    const number = flight[1].replace(' ', '')
+    flights.push({
+      ...emptyFlight(),
+      id: `ics-${start.date}-${number}-${flight[2]}`,
+      date: start.date, flightNumber: number,
+      dep: flight[2], off: start.time, arr: flight[3], on: end.time,
+      operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
+      picName: crew.find(c => c.position === 'CP')?.name ?? '',
+      crew: crew.map(c => `${c.position} ${c.name}`).join('\n'),
+      draft: { registration: plane?.[1].replace(/^D([A-Z]{4})$/, 'D-$1') ?? '', type: plane?.[2] ?? '' },
+    })
+  }
+  return flights
+}
+
+/** Legt Entwürfe an oder aktualisiert sie. Bestätigte und gelöschte Flüge bleiben unverändert. */
+export async function importCalendar(ics: string) {
+  const flights = readFlights(ics)
+  const same = (a: Flight, b: Flight) => a.date === b.date && a.dep === b.dep && a.flightNumber === b.flightNumber
+  return db.transaction('rw', db.flights, async () => {
+    const existing = await db.flights.toArray()
+    let saved = 0
+    for (const f of flights) {
+      if (existing.some(e => same(e, f) && (e.deleted || !e.draft))) continue
+      const old = existing.find(e => e.id === f.id)
+      if (old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify(f)) continue
+      await saveFlight(f)
+      saved++
+    }
+    return { found: flights.length, saved }
+  })
+}
