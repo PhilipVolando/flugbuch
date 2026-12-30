@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest'
+import { addUp, logbookPdf, logbookRows, rowsPerPage } from '../src/exportPdf'
+import { emptyFlight, type Aircraft, type Flight } from '../src/model'
+import { textWidth, winAnsi, wrap } from '../src/pdf'
+
+const flight = (id: string, extra: Partial<Flight> = {}): Flight => ({
+  ...emptyFlight(), id, date: '2026-03-05', dep: 'XAAA', off: '08:00', arr: 'XBBB', on: '09:30', aircraftId: 'DEABC',
+  total: 90, copilot: 90, operation: 'MP', picName: 'Erika Muster', landingsDay: 1, ...extra,
+})
+const planes = [{ id: 'DEABC', updatedAt: '', registration: 'D-EABC', manufacturer: 'Cessna', type: '172', icaoType: 'C172' }] as Aircraft[]
+
+test('Reihenfolge, Summen und ausgelassene Einträge', () => {
+  const rows = logbookRows([
+    flight('b', { date: '2026-03-06', operation: 'SP_SE', copilot: 0, pic: 90, picName: 'Max Beispiel' }), flight('a'),
+    flight('c', { kind: 'fstd', total: 240 }), flight('d', { kind: 'duty' }),
+    flight('e', { draft: { registration: '', type: '' } }), flight('f', { deleted: true }),
+  ], planes, 'max beispiel')
+  expect(rows.map(r => (r.flight ?? r.fstd)!.id)).toEqual(['a', 'c', 'b'])
+  expect(rows[2].pic).toBe('SELF')
+  expect(addUp(rows, { total: 10 })).toMatchObject({ total: 190, mp: 90, se: 90, copilot: 90, pic: 90, fstd: 240, landingsDay: 2 })
+})
+
+test('PDF mit gültigem Aufbau und einer Seite je 22 Einträge', () => {
+  const file = logbookPdf(Array.from({ length: rowsPerPage + 1 }, (_, i) => flight(String(i), { remarks: 'Prüfung (ä)' })), planes, 'Jörg', '2026-04-01')
+  expect(file.match(/\/Type \/Page /g)).toHaveLength(3)
+  expect(/^[\n -~]*$/.test(file)).toBe(true)
+  const start = Number(/startxref\n(\d+)/.exec(file)![1])
+  expect(file.slice(start, start + 4)).toBe('xref')
+  for (const [i, m] of [...file.matchAll(/(\d{10}) 00000 n/g)].entries()) expect(file.slice(Number(m[1])).startsWith(`${i + 1} 0 obj`)).toBe(true)
+  expect(file).toContain('(34:30)') // 23 Flüge zu 1:30
+  expect(() => logbookPdf([], [], '', '2026-04-01')).toThrow()
+})
+
+test('Umbruch und Zeichensatz', () => {
+  expect(winAnsi('Łukasz Şahin ß')).toBe('Lukasz Sahin ß')
+  const lines = wrap('one two three four five six', 30, 6, 2)
+  expect(lines).toHaveLength(2)
+  expect(lines[1].endsWith('…')).toBe(true)
+  expect(lines.every(l => textWidth(l, 6) <= 30)).toBe(true)
+})

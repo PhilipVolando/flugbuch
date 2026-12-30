@@ -1,30 +1,22 @@
 import { useState, type ChangeEvent } from 'react'
+import { ExportLogbook } from './ExportLogbook'
 import { ImportLogbook } from './ImportLogbook'
+import { saveFile } from './saveFile'
 import { syncSoon } from './sync'
 import { createBackup, mergeBackup, parseBackup } from './backup'
 
-export function BackupView() {
+export function BackupView({ ownName }: { ownName: string }) {
   const [message, setMessage] = useState('')
 
   async function save() {
     const backup = await createBackup()
     const name = `logbook-backup-${backup.createdAt.slice(0, 10)}.json`
     const file = new File([JSON.stringify(backup, null, 2)], name, { type: 'application/json' })
-    // Auf dem iPhone öffnet das Teilen-Menü „In Dateien sichern“, am Computer wird heruntergeladen.
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] })
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setMessage('The backup could not be shared.')
-      }
-      return
+    try {
+      await saveFile(file)
+    } catch (e) {
+      setMessage((e as Error).message)
     }
-    const url = URL.createObjectURL(file)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
 
   async function restore(e: ChangeEvent<HTMLInputElement>) {
@@ -42,10 +34,14 @@ export function BackupView() {
 
   return (
     <>
-      <header><h1>Import and backup</h1></header>
+      <header><h1>Import and export</h1></header>
       <section className="card">
         <h2>Import logbook</h2>
         <ImportLogbook />
+      </section>
+      <section className="card">
+        <h2>Export logbook</h2>
+        <ExportLogbook ownName={ownName} />
       </section>
       <section className="card">
         <h2>Backup file</h2>

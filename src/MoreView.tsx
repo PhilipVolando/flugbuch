@@ -19,7 +19,7 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   { title: 'Data', pages: [
     ['sync', 'Sync', 'Keep your devices up to date'],
     ['calendar', 'Calendar', 'Roster link or calendar file'],
-    ['files', 'Import and backup', 'Existing logbook and backup file'],
+    ['files', 'Import and export', 'Existing logbook, PDF and backup file'],
   ] },
 ]
 
@@ -45,7 +45,7 @@ export function MoreView({ aircraft, defaults, expiries, start }: {
         {page === 'defaults' && <DefaultsView defaults={defaults} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
         {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}
-        {page === 'files' && <BackupView />}
+        {page === 'files' && <BackupView ownName={defaults.ownName ?? ''} />}
       </>
     )
   return (

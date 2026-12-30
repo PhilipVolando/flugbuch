@@ -16,6 +16,7 @@ npm run build    # Ausgabe in dist/
 - Langes Drücken auf einen Flug legt den Rückflug an
 - Weltkarte der geflogenen Strecken
 - Standardwerte für neue Flüge, einzelne Felder ausblendbar
+- PDF-Export nach AMC1 FCL.050 mit Seitensummen und Unterschriftsfeld (`src/exportPdf.ts`)
 - Ablaufdaten für Medical, Ratings, Sprachlevel und anderes mit Hinweis beim Öffnen
 - Crew-Liste, Statistik und EASA-Grenzen für Flugzeit, Dienstzeit, FDP und Ruhe (siehe `src/limits.ts`)
 - Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
