@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { CalendarLink } from './CalendarLink'
+import { ImportLogbook } from './ImportLogbook'
 import { SyncSettings } from './SyncSettings'
 import { syncSoon } from './sync'
 import { createBackup, mergeBackup, parseBackup } from './backup'
@@ -48,6 +49,8 @@ export function BackupView() {
       <SyncSettings />
       <h2>Calendar</h2>
       <CalendarLink />
+      <h2>Import logbook</h2>
+      <ImportLogbook />
       <h2>Backup file</h2>
       <p>Without sync, your entries exist only on this device. In that case, save a backup regularly.</p>
       <button className="primary wide" onClick={save}>Save backup</button>
