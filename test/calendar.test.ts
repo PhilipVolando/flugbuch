@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { importCalendar, readFlights } from '../src/calendar'
+import { dutyTypeOf, importCalendar, readFlights } from '../src/calendar'
 import { db, deleteFlight, saveFlight } from '../src/db'
 import { totals } from '../src/model'
 
@@ -45,4 +45,30 @@ test('Erneuter Import ändert nur Entwürfe', async () => {
   expect((await db.flights.toArray())[0].off).toBe('08:31')
   await deleteFlight(draft.id)
   expect((await importCalendar(ics())).saved).toBe(0)
+})
+
+const events = (...list: [string, string, string][]) => ['BEGIN:VCALENDAR', ...list.flatMap(([name, from, to]) =>
+  ['BEGIN:VEVENT', `SUMMARY:${name}`, `DTSTART:${from}00Z`, `DTEND:${to}00Z`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n')
+
+test('Standby und Training mit Uhrzeit werden Dienste, ganze Tage nicht', () => {
+  const duties = readFlights(events(
+    ['SBY', '20990302T0500', '20990302T1300'], ['ORT', '20990302T2300', '20990303T2300'],
+    ['C/I', '20990304T0700', '20990304T0800'], ['SIM', '20990304T0800', '20990304T1200'], ['P/U', '20990305T0700', '20990305T0800'],
+  ), airports)
+  expect(duties.map(d => [d.kind, d.dutyType, d.date, d.off, d.on])).toEqual([
+    ['duty', 'standby', '2099-03-02', '05:00', '13:00'], ['duty', 'ground', '2099-03-04', '07:00', '12:00'],
+  ])
+  expect(['SBY_1', 'HSBY', 'ASBY', 'RES', 'ORT'].map(dutyTypeOf)).toEqual(['standby', 'standby', 'airport', 'standby', 'ground'])
+})
+
+test('Umgeplante Dienste verschwinden und können zurückkommen', async () => {
+  const last = ['OFF', '20990310T2300', '20990311T2300'] as [string, string, string]
+  const sby = ['SBY', '20990302T0500', '20990302T1300'] as [string, string, string]
+  await importCalendar(events(sby, last))
+  await importCalendar(events(last))
+  expect((await db.flights.toArray())[0].draft?.gone).toBe(true)
+  await importCalendar(events(sby, last))
+  expect((await db.flights.toArray()).map(f => f.draft?.gone)).toEqual([undefined])
+  await importCalendar(events(['OFF', '20990227T2300', '20990228T2300']))
+  expect((await db.flights.toArray())[0].draft?.gone).toBeUndefined()
 })

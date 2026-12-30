@@ -16,14 +16,16 @@ type Duration = (typeof durations)[number][0]
 const Field = ({ label, children }: { label: string; children: ReactNode }) =>
   <label className="field"><span>{label}</span>{children}</label>
 
-export function FlightForm({ flight, aircraft, defaults, onClose }: {
+export function FlightForm({ flight, duty, aircraft, defaults, onClose }: {
   flight: Flight | null
+  duty: boolean // neuer Eintrag ist ein Dienst, kein Flug
   aircraft: Aircraft[]
   defaults: Defaults
   onClose: () => void
 }) {
   const [f, setF] = useState<Flight>(() => flight ?? {
     ...emptyFlight(), flightNumber: defaults.flightNumber, dep: defaults.dep, arr: defaults.arr,
+    ...(duty && { kind: 'duty' as const, flightNumber: '' }),
   })
   const known = aircraft.find(a => a.id === (flight ? flight.aircraftId : aircraftKey(defaults.registration)))
   const [registration, setRegistration] = useState(known?.registration ?? (flight ? flight.draft?.registration ?? '' : defaults.registration))
@@ -49,7 +51,7 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
   const block = blockTime(f.off, f.on) ?? 0
 
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
-  useEffect(() => { if (!known && registration) void registrationDone() }, [])
+  useEffect(() => { if (!known && registration && f.kind !== 'duty') void registrationDone() }, [])
 
   const from = airports?.positions[toIcao(f.dep, airports)]
   const to = airports?.positions[toIcao(f.arr, airports)]
@@ -109,7 +111,7 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     const aircraftId = aircraftKey(registration)
     if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
-        dutyType: f.dutyType ?? 'ground', remarks: f.remarks }
+        dutyType: f.dutyType ?? 'ground', flightNumber: f.flightNumber, remarks: f.remarks }
     } else if (f.kind === 'fstd') {
       if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
       entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
@@ -161,11 +163,11 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     <main>
       <form onSubmit={submit} noValidate>
         <header>
-          <h1>{flight ? 'Edit entry' : 'New entry'}</h1>
+          <h1>{f.kind === 'duty' ? flight ? 'Edit duty' : 'New duty' : flight ? 'Edit entry' : 'New entry'}</h1>
           <button type="button" onClick={onClose}>Cancel</button>
         </header>
 
-        {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. Saving confirms the flight.</p>}
+        {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
 
         <div className="grid">
           {f.kind !== 'duty' && <><Field label="Registration">
@@ -176,13 +178,12 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
             <input {...code} value={plane.icaoType} placeholder="A339"
               onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
           </Field></>}
-          <Field label="Entry type">
+          {f.kind !== 'duty' && <Field label="Entry type">
             <select value={f.kind} onChange={e => set({ kind: e.target.value as Flight['kind'] })}>
               <option value="flight">Flight</option>
               <option value="fstd">Simulator (FSTD)</option>
-              <option value="duty">Other duty</option>
             </select>
-          </Field>
+          </Field>}
           <Field label="Date (UTC)">
             <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} />
           </Field>

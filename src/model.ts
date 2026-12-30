@@ -40,7 +40,11 @@ export interface Flight extends Synced {
   scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
   nightManual?: boolean // Nachtzeit von Hand geändert, sonst berechnet
   /** Gesetzt, solange ein importierter Flug noch nicht bestätigt ist. Zählt nicht zur Flugzeit. */
-  draft?: { registration: string; type: string }
+  draft?: {
+    registration: string
+    type: string
+    gone?: boolean // steht nicht mehr im Kalender; keine Löschmarke, weil der Eintrag zurückkommen kann
+  }
 }
 
 export interface Aircraft extends Synced {

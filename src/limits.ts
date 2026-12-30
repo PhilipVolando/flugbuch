@@ -3,8 +3,10 @@ import { zoneOf, type Airports } from './night'
 
 /*
  * Grenzen nach Verordnung (EU) Nr. 965/2012, Teilabschnitt FTL, für nicht verstärkte Besatzungen:
- * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe.
- * Nicht enthalten: Verlängerungen, geteilter Dienst, Kommandantenentscheidung, Zeitzonenruhe, 36-Stunden-Ruhe.
+ * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe,
+ * ORO.FTL.225 und CS FTL.1.225 Standby.
+ * Nicht enthalten: Verlängerungen, geteilter Dienst, Kommandantenentscheidung, Zeitzonenruhe, 36-Stunden-Ruhe,
+ * höchstens 18 h wach bei Standby mit Abruf.
  * Kumulative Zeiträume zählen in UTC-Tagen.
  */
 const MINUTE = 60_000
@@ -16,48 +18,72 @@ const time = (date: string, clock: string) => Date.parse(`${date}T${clock}:00Z`)
 // ---------- Dienste ----------
 
 export interface Duty {
-  kind: 'flight' | 'ground' | 'standby'
+  kind: 'flight' | 'ground' | 'airport' | 'standby'
   start: number
   end: number // einschließlich Dienst nach dem Flug
   planned: boolean
+  entries: Flight[]
   flights: Flight[]
-  entry: Flight
   reportMissing: boolean
+  calledFrom?: Duty // Standby, aus dem dieser Dienst abgerufen wurde
   fdp?: number // Minuten
+  fdpEnd?: number
   maxFdp?: number
-  rest?: number // Ruhe vor diesem Dienst
-  minRest?: number
+  requiredRest: number // Mindestruhe nach diesem Dienst
+  actualRest?: number // Ruhe bis zum nächsten Dienst
 }
 
-export interface DutyOptions { homeBase?: string; postFlight: number; airports?: Airports }
+export interface DutyOptions { homeBase?: string; postFlight: number; airports?: Airports; now?: number }
 
-/** Bildet aus den Einträgen Dienste. Flüge ohne eigenen Check-in gehören zum vorigen, wenn weniger als 10 h dazwischen liegen. */
+const isStandby = (d: Pick<Duty, 'kind'>) => d.kind === 'standby' || d.kind === 'airport'
+
+/** Höchstdauer von Standby außerhalb des Flughafens in Minuten, CS FTL.1.225 (b). */
+export const maxStandby = 16 * 60
+
+/**
+ * Bildet aus den Einträgen Dienste. Weniger als 10 h Pause ist keine Ruhezeit: Flüge ohne eigenen Check-in
+ * und aufeinanderfolgende Bodendienste gehören dann zum vorigen Dienst.
+ */
 export function buildDuties(entries: Flight[], options: DutyOptions): Duty[] {
+  const now = options.now ?? Date.now()
   const duties: Duty[] = []
-  const sorted = entries.filter(f => f.date && f.off && f.on)
-    .map(f => ({ f, off: time(f.date, f.off), on: time(f.date, f.off) + (blockTime(f.off, f.on) ?? 0) * MINUTE }))
-    .sort((a, b) => a.off - b.off)
+  const add = (duty: Omit<Duty, 'requiredRest'>) => {
+    const last = duties.at(-1)
+    // Standby endet, sobald der Dienst angetreten wird (CS FTL.1.225 (b)).
+    if (last && isStandby(last) && !isStandby(duty) && duty.start <= last.end) {
+      last.end = duty.start
+      duty.calledFrom = last
+    }
+    duties.push({ ...duty, requiredRest: 0 })
+  }
+  const sorted = entries.filter(f => f.date && f.off && f.on).map(f => {
+    const off = time(f.date, f.off)
+    let report = f.kind === 'flight' && f.report ? time(f.date, f.report) : undefined
+    if (report !== undefined && report > off) report -= DAY
+    return { f, off, on: off + (blockTime(f.off, f.on) ?? 0) * MINUTE, report }
+  }).sort((a, b) => (a.report ?? a.off) - (b.report ?? b.off))
   let lastOn = 0
-  for (const { f, off, on } of sorted) {
-    const planned = Boolean(f.draft)
+  for (const { f, off, on, report } of sorted) {
+    const last = duties.at(-1)
     if (f.kind !== 'flight') {
-      const kind = f.kind === 'duty' && f.dutyType === 'standby' ? 'standby' : 'ground'
-      duties.push({ kind, start: off, end: on, planned, flights: [], entry: f, reportMissing: false })
+      // Dienste brauchen keine Bestätigung: Nach ihrem Ende zählen sie als geleistet.
+      const planned = on > now
+      const kind = f.kind === 'duty' && (f.dutyType === 'standby' || f.dutyType === 'airport') ? f.dutyType : 'ground'
+      if (kind === 'ground' && last?.kind === 'ground' && off - last.end < 10 * HOUR) {
+        last.entries.push(f)
+        last.end = Math.max(last.end, on)
+        last.planned ||= planned
+      } else add({ kind, start: off, end: on, planned, entries: [f], flights: [], reportMissing: false })
       continue
     }
-    let report = f.report ? time(f.date, f.report) : undefined
-    if (report !== undefined && report > off) report -= DAY
-    const last = duties.at(-1)
+    const planned = Boolean(f.draft)
+    const end = on + options.postFlight * MINUTE
     if (last?.flights.length && (report === undefined ? off - lastOn < 10 * HOUR : report < lastOn)) {
       last.flights.push(f)
+      last.entries.push(f)
       last.planned ||= planned
-      last.end = on + options.postFlight * MINUTE
-    } else {
-      duties.push({
-        kind: 'flight', start: report ?? off, end: on + options.postFlight * MINUTE, planned,
-        flights: [f], entry: f, reportMissing: report === undefined,
-      })
-    }
+      last.end = end
+    } else add({ kind: 'flight', start: report ?? off, end, planned, entries: [f], flights: [f], reportMissing: report === undefined })
     lastOn = on
   }
   addFdp(duties, options)
@@ -101,6 +127,19 @@ export function acclimatisation(differenceMinutes: number, elapsedHours: number)
   return elapsedHours < unknownUntil ? 'X' : 'D'
 }
 
+/**
+ * CS FTL.1.225: Abruf aus dem Standby kürzt die FDP um die Zeit über 6 h, am Flughafen über 4 h (zusammen höchstens 16 h).
+ * Dass 23 bis 7 Uhr vor dem Anruf nicht zählt, bleibt außen vor, weil der Anruf nicht erfasst wird. Das Ergebnis ist
+ * dann strenger als nötig.
+ */
+export function afterStandby(max: number, standby?: Pick<Duty, 'kind' | 'start' | 'end'>) {
+  if (!standby) return max
+  const minutes = (standby.end - standby.start) / MINUTE
+  return standby.kind === 'airport'
+    ? Math.min(max - Math.max(0, minutes - 240), 960 - minutes)
+    : max - Math.max(0, minutes - 360)
+}
+
 function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
   let zone = zoneOf(homeBase, airports)
   let since: number | undefined
@@ -109,6 +148,7 @@ function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
     const last = duty.flights.at(-1)!
     const lastOff = time(last.date, last.off)
     duty.fdp = (lastOff - duty.start) / MINUTE + (blockTime(last.off, last.on) ?? 0)
+    duty.fdpEnd = duty.start + duty.fdp * MINUTE
     const local = zoneOf(duty.flights[0].dep, airports)
     if (!local) continue
     zone ??= local
@@ -120,24 +160,27 @@ function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
     if (state === 'home') since = duty.start
     if (state === 'D') { zone = local; since = duty.start }
     const sectors = duty.flights.length
-    duty.maxFdp = state === 'X' ? maxFdpUnknown(sectors) : maxFdpAcclimatised(clock(state === 'B' ? zone : local), sectors)
+    const max = state === 'X' ? maxFdpUnknown(sectors) : maxFdpAcclimatised(clock(state === 'B' ? zone : local), sectors)
+    duty.maxFdp = afterStandby(max, duty.calledFrom)
   }
 }
 
 // ---------- Ruhezeit ----------
 
+/** Anteil an der Dienstzeit: Standby außerhalb des Flughafens zählt zu 25 %. */
+const share = (d: Duty) => d.kind === 'standby' ? 0.25 : 1
+
+/** Mindestruhe nach jedem Dienst: so lang wie der Dienst, zu Hause mindestens 12 h, auswärts 10 h. */
 function addRest(duties: Duty[], { homeBase }: DutyOptions) {
-  let previous: Duty | undefined
-  for (const duty of duties) {
-    if (duty.kind === 'standby') continue
-    if (previous) {
-      const place = previous.flights.at(-1)?.arr
-      const away = Boolean(homeBase && place && place !== homeBase)
-      duty.rest = Math.max(0, (duty.start - previous.end) / MINUTE)
-      duty.minRest = Math.max((previous.end - previous.start) / MINUTE, away ? 600 : 720)
-    }
-    previous = duty
-  }
+  let place = homeBase
+  duties.forEach((duty, i) => {
+    place = duty.flights.at(-1)?.arr ?? place
+    const away = Boolean(homeBase && place !== homeBase)
+    const counted = [duty, duty.calledFrom].reduce((n, d) => n + (d ? ((d.end - d.start) / MINUTE) * share(d) : 0), 0)
+    duty.requiredRest = Math.max(counted, away ? 600 : 720)
+    const next = duties[i + 1]
+    if (next && next.calledFrom !== duty) duty.actualRest = Math.max(0, (next.start - duty.end) / MINUTE)
+  })
 }
 
 // ---------- Kumulative Grenzen ----------
@@ -200,4 +243,4 @@ export const flightTimeLimits = (entries: Flight[], today: string) =>
   }), today)
 
 export const dutyLimits = (duties: Duty[], today: string) =>
-  evaluate(dutyRules, duties.flatMap(d => split(d.start, d.end, d.planned, d.kind === 'standby' ? 0.25 : 1)), today)
+  evaluate(dutyRules, duties.flatMap(d => split(d.start, d.end, d.planned, share(d))), today)

@@ -1,5 +1,5 @@
 import { db, saveFlight } from './db'
-import { emptyFlight, properName, type Flight } from './model'
+import { blockTime, emptyFlight, properName, type DutyType, type Flight } from './model'
 import { loadAirports, toIcao, type Airports } from './night'
 
 /** Zerlegt eine .ics-Datei in Termine (RFC 5545: Folgezeilen beginnen mit Leerzeichen). */
@@ -29,18 +29,40 @@ const utc = (value = '') => {
   return m && { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` }
 }
 
-/** Liest Flüge aus dem Kalender von cube.aero. Andere Termine werden ausgelassen. */
+/** Erkennt Standby an der Dienstplanabkürzung. Muster geschätzt; alles andere gilt als Bodendienst und ist änderbar. */
+export function dutyTypeOf(code: string): DutyType {
+  if (!/SBY|STBY|STANDBY|^SB\d?$|^RES/i.test(code)) return 'ground'
+  return /AIRPORT|^(A|AP|APT)[_ -]?(SBY|STBY)/i.test(code) ? 'airport' : 'standby'
+}
+
+const notDuty = /^(C\/I|C\/O|P\/U)$/
+
+/** Liest Flüge und Dienste mit Uhrzeit aus dem Kalender von cube.aero. Ganztägige Termine werden ausgelassen. */
 export function readFlights(ics: string, airports: Airports): Flight[] {
   if (!ics.trimStart().startsWith('BEGIN:VCALENDAR')) throw new Error('This file is not a calendar.')
   const flights: Flight[] = []
   const events = readEvents(ics)
   // Der Check-in endet genau mit dem geplanten Off-Block.
-  const reports = new Map(events.filter(e => e.SUMMARY?.trim() === 'C/I').map(e => [e.DTEND, utc(e.DTSTART)?.time]))
+  const reports = new Map(events.filter(e => e.SUMMARY?.trim() === 'C/I').map(e => [e.DTEND, utc(e.DTSTART)]))
   for (const event of events) {
     const flight = /^([A-Z0-9]{2} ?\d{1,4}[A-Z]?) ([A-Z]{3,4})-([A-Z]{3,4})$/.exec(event.SUMMARY?.trim() ?? '')
     const start = utc(event.DTSTART)
     const end = utc(event.DTEND)
-    if (!flight || !start || !end) continue
+    if (!start || !end) continue
+    if (!flight) {
+      const code = event.SUMMARY?.trim() ?? ''
+      const hours = (Date.parse(`${end.date}T${end.time}Z`) - Date.parse(`${start.date}T${start.time}Z`)) / 3_600_000
+      if (!code || notDuty.test(code) || !(hours > 0 && hours < 23)) continue // 23 h: ganzer Tag bei Zeitumstellung
+      const begin = reports.get(event.DTSTART) ?? start
+      const id = `ics-${start.date}-${code}`
+      flights.push({
+        ...emptyFlight(), id: flights.some(f => f.id === id) ? `${id}-${start.time}` : id,
+        kind: 'duty', dutyType: dutyTypeOf(code), flightNumber: code,
+        date: begin.date, off: begin.time, on: end.time, total: blockTime(begin.time, end.time) ?? 0,
+        draft: { registration: '', type: '' },
+      })
+      continue
+    }
     const lines = (event.DESCRIPTION ?? '').split('\n').map(l => l.trim())
     const plane = lines.map(l => /^([A-Z0-9-]{4,7}) \((\w{3,4})\)$/.exec(l)).find(Boolean)
     // Personalnummer und Heimatbasis werden nicht übernommen.
@@ -52,7 +74,7 @@ export function readFlights(ics: string, airports: Airports): Flight[] {
       id: `ics-${start.date}-${number}-${flight[2]}`,
       date: start.date, flightNumber: number,
       dep: toIcao(flight[2], airports), off: start.time, arr: toIcao(flight[3], airports), on: end.time,
-      ...(reports.get(event.DTSTART) && { report: reports.get(event.DTSTART) }),
+      ...(reports.get(event.DTSTART) && { report: reports.get(event.DTSTART)!.time }),
       scheduled: { off: start.time, on: end.time },
       operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
       picName: crew.find(c => c.position === 'CP')?.name ?? '',
@@ -76,6 +98,15 @@ export async function importCalendar(ics: string) {
       const old = existing.find(e => e.id === f.id)
       if (old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify(f)) continue
       await saveFlight(f)
+      saved++
+    }
+    // Künftige Entwürfe, die im Zeitraum des Kalenders nicht mehr vorkommen, wurden umgeplant.
+    const now = new Date().toISOString().slice(0, 16)
+    const lastDay = readEvents(ics).map(e => utc(e.DTSTART)?.date ?? '').sort().at(-1) ?? ''
+    for (const e of existing) {
+      if (!e.draft || e.draft.gone || e.deleted || !e.id.startsWith('ics-')) continue
+      if (`${e.date}T${e.off}` <= now || e.date > lastDay || flights.some(f => f.id === e.id)) continue
+      await saveFlight({ ...e, draft: { ...e.draft, gone: true } })
       saved++
     }
     return { found: flights.length, saved }

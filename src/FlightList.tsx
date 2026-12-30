@@ -1,11 +1,9 @@
 import { useState, type ChangeEvent } from 'react'
 import { importCalendar } from './calendar'
 import { syncSoon } from './sync'
-import { blockTime, dutyTypes, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
+import { blockTime, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
 
-const title = (f: Flight) =>
-  f.kind === 'flight' ? `${f.dep} – ${f.arr}`
-    : f.kind === 'fstd' ? 'Simulator' : dutyTypes.find(([key]) => key === f.dutyType)?.[1] ?? 'Duty'
+const title = (f: Flight) => f.kind === 'flight' ? `${f.dep} – ${f.arr}` : 'Simulator'
 
 export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
   flights: Flight[]
@@ -26,7 +24,7 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
     try {
       const { found, saved } = await importCalendar(await file.text())
       syncSoon()
-      setMessage(`Flights in calendar: ${found}. New or changed drafts: ${saved}.`)
+      setMessage(`Flights and duties in calendar: ${found}. New or changed: ${saved}.`)
     } catch (err) {
       setMessage((err as Error).message)
     }
@@ -79,7 +77,7 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
                 <span>
                   <strong>{title(f)}</strong>
                   <small>
-                    {showDate(f.date)} · {f.flightNumber && `${f.flightNumber} · `}{f.kind === 'duty' ? `${f.off} – ${f.on} UTC` : `${a?.registration ?? ''} ${a?.icaoType || 'type missing'}`}
+                    {showDate(f.date)} · {f.flightNumber && `${f.flightNumber} · `}{a?.registration} {a?.icaoType || 'type missing'}
                   </small>
                 </span>
                 <span className="time">{formatMinutes(f.total)}</span>

@@ -22,10 +22,10 @@ const morePages: [More, string][] = [['aircraft', 'Aircraft'], ['defaults', 'Def
 export function App() {
   const [tab, setTab] = useState<Tab>('flights')
   const [more, setMore] = useState<More>('aircraft')
-  const [editing, setEditing] = useState<Flight | 'new' | null>(null)
+  const [editing, setEditing] = useState<Flight | 'new' | 'duty' | null>(null)
   const flights = useLiveQuery(async () =>
     (await db.flights.toArray())
-      .filter(f => !f.deleted)
+      .filter(f => !f.deleted && !f.draft?.gone)
       .sort((a, b) => (b.date + b.off).localeCompare(a.date + a.off)))
   const aircraft = useLiveQuery(async () =>
     (await db.aircraft.orderBy('id').toArray()).filter(a => !a.deleted))
@@ -36,10 +36,14 @@ export function App() {
 
   if (!flights || !aircraft || !defaults) return null
 
+  // Standby und andere Dienste stehen nur unter Limits, nicht im Logbuch.
+  const logbook = flights.filter(f => f.kind !== 'duty')
+
   if (editing)
     return (
       <FlightForm
-        flight={editing === 'new' ? null : editing}
+        flight={typeof editing === 'string' ? null : editing}
+        duty={editing === 'duty'}
         aircraft={aircraft}
         defaults={defaults}
         onClose={() => setEditing(null)}
@@ -50,10 +54,10 @@ export function App() {
     <>
       <main>
         {tab === 'flights' &&
-          <FlightList flights={flights} aircraft={aircraft} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('new')} />}
-        {tab === 'crew' && <CrewView flights={flights} ownName={defaults.ownName ?? ''} />}
-        {tab === 'stats' && <StatsView flights={flights} aircraft={aircraft} />}
-        {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} />}
+          <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('new')} />}
+        {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
+        {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
+        {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('duty')} />}
         {tab === 'more' && <>
           <div className="pages">
             {morePages.map(([key, label]) => (

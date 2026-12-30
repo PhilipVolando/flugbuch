@@ -87,3 +87,8 @@ th { color: var(--muted); font-size: .85rem; font-weight: 500; }
 .button + .list { margin-top: 16px; }
 .totals small { display: block; font-weight: 400; font-size: .8rem; }
 section.card p.errors { padding: 0; }
+.period { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-variant-numeric: tabular-nums; }
+.period small { display: block; font-weight: 400; }
+.period strong { text-align: right; }
+.bad, .bad small { color: var(--danger); }
+.rest { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
