@@ -67,7 +67,7 @@ test('Schlüssel landet nicht im Repository, öffentliches Repository wird abgel
   await sync()
   expect(files['flugbuch.json'].text).not.toContain('GEHEIM')
   isPrivate = false
-  await expect(connect('me/data', 'key')).rejects.toThrow('öffentlich')
+  await expect(connect('me/data', 'key')).rejects.toThrow('public')
 })
 
 test('Kalender-Link wird abgelegt, ungültiger abgelehnt', async () => {
@@ -79,9 +79,9 @@ test('Kalender-Link wird abgelegt, ungültiger abgelehnt', async () => {
 
 test('Verbinden unterscheidet falschen Schlüssel und fehlenden Zugriff', async () => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }))
-  await expect(connect('me/data', 'x')).rejects.toThrow('kennt diesen Schlüssel nicht')
+  await expect(connect('me/data', 'x')).rejects.toThrow('does not recognise')
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }))
-  await expect(connect('me/data', 'x')).rejects.toThrow('nicht ausgewählt')
+  await expect(connect('me/data', 'x')).rejects.toThrow('not selected')
 })
 
 test('Bestätigter Flug geht vor einen neueren Entwurf', async () => {

@@ -13,7 +13,7 @@ test('Namen als Vorname Nachname', () => {
 })
 
 test('IATA wird zu ICAO, Unbekanntes bleibt', () => {
-  const airports = { positions: {}, iata: { AAA: 'XAAA' } }
+  const airports = { zones: [], positions: {}, iata: { AAA: 'XAAA' } }
   expect([toIcao(' aaa', airports), toIcao('XBBB', airports), toIcao('aaa', undefined)]).toEqual(['XAAA', 'XBBB', 'AAA'])
 })
 
@@ -26,9 +26,9 @@ test('Grenzen: 28 Tage gleiten, Jahr und 12 Monate nach Kalender', () => {
   const [days, year, months] = flightTimeLimits([
     flight('2026-03-01', 600), flight('2026-03-02', 300), flight('2025-04-01', 60), flight('2025-03-31', 600),
   ], '2026-03-29')
-  expect(days.flown).toBe(300)
-  expect(year.flown).toBe(900)
-  expect(months.flown).toBe(960)
+  expect(days.done).toBe(300)
+  expect(year.done).toBe(900)
+  expect(months.done).toBe(960)
 })
 
 test('Grenzen: Entwürfe nur in der Vorschau, Flug über Mitternacht geteilt', () => {
@@ -36,8 +36,8 @@ test('Grenzen: Entwürfe nur in der Vorschau, Flug über Mitternacht geteilt', (
   const [days, year] = flightTimeLimits([
     flight('2026-12-30', 120), flight('2026-12-31', 0, { off: '23:00', on: '03:00', draft }),
   ], '2026-12-30')
-  expect([days.flown, days.peak, days.peakDate]).toEqual([120, 360, '2027-01-01'])
-  expect([year.flown, year.peak, year.peakDate]).toEqual([120, 180, '2026-12-31'])
+  expect([days.done, days.peak, days.peakDate]).toEqual([120, 360, '2027-01-01'])
+  expect([year.done, year.peak, year.peakDate]).toEqual([120, 180, '2026-12-31'])
 })
 
 test('Crew zählt nur bestätigte Flüge, ohne eigenen Namen', () => {

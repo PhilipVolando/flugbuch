@@ -23,9 +23,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: { globPatterns: ['**/*.{js,css,html,png,json}'] },
       manifest: {
-        name: 'Flugbuch',
-        short_name: 'Flugbuch',
-        lang: 'de',
+        name: 'Logbook',
+        short_name: 'Logbook',
+        lang: 'en-GB',
         display: 'standalone',
         start_url: base,
         background_color: '#f4f6f9',

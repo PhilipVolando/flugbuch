@@ -15,18 +15,18 @@ function AircraftForm({ aircraft, onClose }: { aircraft: Aircraft; onClose: () =
     <form className="card" onSubmit={submit}>
       <h2>{a.registration}</h2>
       <div className="grid">
-        <label className="field"><span>Typ (ICAO)</span>
+        <label className="field"><span>Type (ICAO)</span>
           <input required value={a.icaoType} autoCapitalize="characters" onChange={e => setA({ ...a, icaoType: e.target.value })} />
         </label>
-        <label className="field"><span>Hersteller</span>
+        <label className="field"><span>Manufacturer</span>
           <input value={a.manufacturer} onChange={e => setA({ ...a, manufacturer: e.target.value })} />
         </label>
-        <label className="field"><span>Modell</span>
+        <label className="field"><span>Model</span>
           <input value={a.type} onChange={e => setA({ ...a, type: e.target.value })} />
         </label>
       </div>
-      <button className="primary wide">Speichern</button>
-      <button type="button" className="wide" onClick={onClose}>Abbrechen</button>
+      <button className="primary wide">Save</button>
+      <button type="button" className="wide" onClick={onClose}>Cancel</button>
     </form>
   )
 }
@@ -35,9 +35,9 @@ export function AircraftList({ aircraft }: { aircraft: Aircraft[] }) {
   const [editing, setEditing] = useState('')
   return (
     <>
-      <header><h1>Flugzeuge</h1></header>
+      <header><h1>Aircraft</h1></header>
       {aircraft.length === 0 &&
-        <p className="hint">Flugzeuge erscheinen hier, sobald du den ersten Flug mit ihrer Kennung speicherst.</p>}
+        <p className="hint">Aircraft appear here once you save the first flight with their registration.</p>}
       <ul className="list">
         {aircraft.map(a => (
           <li key={a.id}>
@@ -45,7 +45,7 @@ export function AircraftList({ aircraft }: { aircraft: Aircraft[] }) {
               ? <AircraftForm aircraft={a} onClose={() => setEditing('')} />
               : <button onClick={() => setEditing(a.id)}>
                   <span>
-                    <strong>{a.registration}{a.fstd && ' (Simulator)'}</strong>
+                    <strong>{a.registration}{a.fstd && ' (simulator)'}</strong>
                     <small>{[a.manufacturer, a.type].filter(Boolean).join(' ')}</small>
                   </span>
                   <span className="time">{a.icaoType}</span>

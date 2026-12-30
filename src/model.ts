@@ -6,9 +6,15 @@ interface Synced {
   deleted?: boolean // Löschmarke, damit Löschungen auf andere Geräte übertragen werden können.
 }
 
-/** Ein Flug oder eine Simulatorsitzung. Alle Zeiten in UTC, alle Dauern in Minuten. */
+/** Dienste ohne Flug. Rufbereitschaft zählt zu 25 % zur Dienstzeit (CS FTL.1.225 (b)). */
+export const dutyTypes = [
+  ['ground', 'Ground duty or training'], ['airport', 'Airport standby'], ['standby', 'Other standby (home, hotel)'],
+] as const
+export type DutyType = (typeof dutyTypes)[number][0]
+
+/** Ein Flug, eine Simulatorsitzung oder ein anderer Dienst. Alle Zeiten in UTC, alle Dauern in Minuten. */
 export interface Flight extends Synced {
-  kind: 'flight' | 'fstd'
+  kind: 'flight' | 'fstd' | 'duty'
   date: string // YYYY-MM-DD
   flightNumber: string
   dep: string
@@ -29,6 +35,8 @@ export interface Flight extends Synced {
   dual: number
   instructor: number
   remarks: string
+  report?: string // Dienstbeginn (Check-in), HH:MM UTC
+  dutyType?: DutyType // nur bei kind 'duty'; off und on sind dort Beginn und Ende
   scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
   nightManual?: boolean // Nachtzeit von Hand geändert, sonst berechnet
   /** Gesetzt, solange ein importierter Flug noch nicht bestätigt ist. Zählt nicht zur Flugzeit. */
@@ -44,13 +52,13 @@ export interface Aircraft extends Synced {
 }
 
 export const roles = [
-  ['pic', 'PIC'], ['copilot', 'Copilot'], ['dual', 'Schüler (Dual)'], ['instructor', 'Lehrer'],
+  ['pic', 'PIC'], ['copilot', 'Co-pilot'], ['dual', 'Dual'], ['instructor', 'Instructor'],
 ] as const
 export type Role = (typeof roles)[number][0]
 
 /** Felder, die sich ausblenden lassen. */
 export const optionalFields = [
-  ...roles, ['ifr', 'IFR'], ['flightNumber', 'Flugnummer'], ['crew', 'Crew'], ['model', 'Modell'],
+  ...roles, ['ifr', 'IFR'], ['flightNumber', 'Flight number'], ['crew', 'Crew'],
 ] as const
 export type Optional = (typeof optionalFields)[number][0]
 
@@ -64,7 +72,12 @@ export interface Defaults extends Synced {
   arr: string
   ownName?: string // wird in der Crew-Liste ausgelassen
   hidden?: Optional[] // ausgeblendete Felder
+  homeBase?: string // ICAO-Code
+  postFlight?: number // Dienst nach dem letzten On-Block in Minuten, laut Betriebshandbuch
 }
+
+/** Vorbelegung, bis im Profil ein anderer Wert steht. */
+export const defaultPostFlight = 30
 
 export const noDefaults: Defaults = {
   id: 'defaults', updatedAt: '', role: '', flightNumber: '', type: '', registration: '', dep: '', arr: '',
@@ -101,7 +114,13 @@ export function crewMembers(f: Flight) {
   return members.length || !f.picName ? members : [{ position: 'PIC', name: f.picName }]
 }
 
-export const showDate = (iso: string) => iso.split('-').reverse().join('.')
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** „2026-03-05“ wird zu „05 Mar 2026“, „2026-03“ zu „Mar 2026“. */
+export function showDate(iso: string) {
+  const [year, month, day] = iso.split('-')
+  return [day, months[Number(month) - 1], year].filter(Boolean).join(' ')
+}
 
 export const cleanRegistration = (registration: string) =>
   registration.toUpperCase().replace(/\s/g, '')
@@ -122,24 +141,29 @@ export function blockTime(off: string, on: string): number | null {
 
 export function validate(f: Flight): string[] {
   const errors: string[] = []
-  if (!f.date) errors.push('Datum fehlt.')
+  if (!f.date) errors.push('Date is missing.')
   if (f.kind === 'fstd') {
-    if (!f.aircraftId) errors.push('Kennung des Simulators fehlt.')
-    if (f.total <= 0) errors.push('Dauer der Sitzung fehlt.')
+    if (!f.aircraftId) errors.push('Simulator ID is missing.')
+    if (f.total <= 0) errors.push('Session time is missing.')
     return errors
   }
-  if (!f.dep.trim() || !f.arr.trim()) errors.push('Abflug- oder Ankunftsort fehlt.')
-  if (!f.off || !f.on) errors.push('Off-Block- oder On-Block-Zeit fehlt.')
-  else if (f.total <= 0) errors.push('Off-Block und On-Block sind gleich.')
-  if (!f.aircraftId) errors.push('Kennung fehlt.')
-  if (!f.picName.trim()) errors.push('Name des PIC fehlt.')
-  if (f.pic + f.copilot + f.dual + f.instructor === 0) errors.push('Funktionszeit fehlt.')
+  if (f.kind === 'duty') {
+    if (!f.off || !f.on) errors.push('Start or end is missing.')
+    else if (f.total <= 0) errors.push('Start and end are the same.')
+    return errors
+  }
+  if (!f.dep.trim() || !f.arr.trim()) errors.push('Departure or arrival is missing.')
+  if (!f.off || !f.on) errors.push('Off-block or on-block time is missing.')
+  else if (f.total <= 0) errors.push('Off-block and on-block are the same.')
+  if (!f.aircraftId) errors.push('Registration is missing.')
+  if (!f.picName.trim()) errors.push('Name of PIC is missing.')
+  if (f.pic + f.copilot + f.dual + f.instructor === 0) errors.push('Function time is missing.')
   const parts: [string, number][] = [
-    ['Nacht', f.night], ['IFR', f.ifr], ['PIC', f.pic],
-    ['Copilot', f.copilot], ['Schüler', f.dual], ['Lehrer', f.instructor],
+    ['Night', f.night], ['IFR', f.ifr], ['PIC', f.pic],
+    ['Co-pilot', f.copilot], ['Dual', f.dual], ['Instructor', f.instructor],
   ]
   for (const [name, value] of parts)
-    if (value > f.total) errors.push(`${name} ist länger als die Gesamtzeit.`)
+    if (value > f.total) errors.push(`${name} time is longer than the total time.`)
   return errors
 }
 

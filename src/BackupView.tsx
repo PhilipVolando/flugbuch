@@ -9,14 +9,14 @@ export function BackupView() {
 
   async function save() {
     const backup = await createBackup()
-    const name = `flugbuch-sicherung-${backup.createdAt.slice(0, 10)}.json`
+    const name = `logbook-backup-${backup.createdAt.slice(0, 10)}.json`
     const file = new File([JSON.stringify(backup, null, 2)], name, { type: 'application/json' })
     // Auf dem iPhone öffnet das Teilen-Menü „In Dateien sichern“, am Computer wird heruntergeladen.
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] })
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') setMessage('Die Sicherung konnte nicht geteilt werden.')
+        if ((e as Error).name !== 'AbortError') setMessage('The backup could not be shared.')
       }
       return
     }
@@ -35,7 +35,7 @@ export function BackupView() {
     try {
       const count = await mergeBackup(parseBackup(await file.text()))
       syncSoon()
-      setMessage(`Sicherung eingelesen. Geänderte Einträge: ${count}.`)
+      setMessage(`Backup imported. Entries changed: ${count}.`)
     } catch (err) {
       setMessage((err as Error).message)
     }
@@ -43,19 +43,19 @@ export function BackupView() {
 
   return (
     <>
-      <header><h1>Daten</h1></header>
-      <h2>Abgleich zwischen Geräten</h2>
+      <header><h1>Data</h1></header>
+      <h2>Sync between devices</h2>
       <SyncSettings />
-      <h2>Kalender</h2>
+      <h2>Calendar</h2>
       <CalendarLink />
-      <h2>Sicherung als Datei</h2>
-      <p>Ohne Abgleich liegen deine Einträge nur auf diesem Gerät. Speichere dann regelmäßig eine Sicherung.</p>
-      <button className="primary wide" onClick={save}>Sicherung speichern</button>
+      <h2>Backup file</h2>
+      <p>Without sync, your entries exist only on this device. In that case, save a backup regularly.</p>
+      <button className="primary wide" onClick={save}>Save backup</button>
       <label className="button wide">
-        Sicherung einlesen
+        Import backup
         <input type="file" accept="application/json,.json" onChange={restore} />
       </label>
-      <p className="hint">Beim Einlesen bleiben vorhandene Einträge erhalten. Gibt es einen Eintrag doppelt, gilt der neuere Stand.</p>
+      <p className="hint">Importing keeps existing entries. If an entry exists twice, the newer version is used.</p>
       {message && <p role="status">{message}</p>}
     </>
   )

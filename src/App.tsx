@@ -14,10 +14,10 @@ import { noDefaults, type Flight } from './model'
 
 type Tab = 'flights' | 'crew' | 'stats' | 'limits' | 'more'
 const tabs: [Tab, string][] = [
-  ['flights', 'Flüge'], ['crew', 'Crew'], ['stats', 'Statistik'], ['limits', 'Limits'], ['more', 'Mehr'],
+  ['flights', 'Flights'], ['crew', 'Crew'], ['stats', 'Stats'], ['limits', 'Limits'], ['more', 'More'],
 ]
 type More = 'aircraft' | 'defaults' | 'backup'
-const morePages: [More, string][] = [['aircraft', 'Flugzeuge'], ['defaults', 'Standards'], ['backup', 'Daten']]
+const morePages: [More, string][] = [['aircraft', 'Aircraft'], ['defaults', 'Defaults'], ['backup', 'Data']]
 
 export function App() {
   const [tab, setTab] = useState<Tab>('flights')
@@ -53,7 +53,7 @@ export function App() {
           <FlightList flights={flights} aircraft={aircraft} defaults={defaults} onOpen={setEditing} onNew={() => setEditing('new')} />}
         {tab === 'crew' && <CrewView flights={flights} ownName={defaults.ownName ?? ''} />}
         {tab === 'stats' && <StatsView flights={flights} aircraft={aircraft} />}
-        {tab === 'limits' && <LimitsView flights={flights} />}
+        {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} />}
         {tab === 'more' && <>
           <div className="pages">
             {morePages.map(([key, label]) => (

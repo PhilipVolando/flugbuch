@@ -3,7 +3,7 @@
  * Abenddämmerung bis Beginn der bürgerlichen Morgendämmerung (Sonne 6° unter dem Horizont).
  * Näherung: gleichmäßiger Flug auf dem Großkreis zwischen Off-Block und On-Block.
  */
-export type Position = [lat: number, lon: number]
+export type Position = [lat: number, lon: number, zone?: number]
 
 const rad = Math.PI / 180
 
@@ -52,9 +52,14 @@ export function nightMinutes(date: string, off: string, total: number, from: Pos
 }
 
 export interface Airports {
+  zones: string[]
   positions: Record<string, Position>
   iata: Record<string, string>
 }
+
+/** Zeitzone eines Flugplatzes, zum Beispiel „Europe/Berlin“. */
+export const zoneOf = (code: string | undefined, airports: Airports | undefined) =>
+  airports?.zones[airports.positions[code ?? '']?.[2] ?? -1]
 
 /** Übersetzt einen IATA-Code in den ICAO-Code. Unbekanntes bleibt unverändert. */
 export function toIcao(code: string, airports: Airports | undefined) {

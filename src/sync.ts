@@ -11,7 +11,7 @@ const CALENDAR = 'kalender.ics'
 const CALENDAR_URL = 'kalender-url.txt'
 
 class HttpError extends Error {
-  constructor(public status: number) { super(`GitHub antwortet mit Fehler ${status}.`) }
+  constructor(public status: number) { super(`GitHub returned error ${status}.`) }
 }
 
 async function github(path: string, token: string, init: RequestInit = {}, accept = 'application/vnd.github+json') {
@@ -46,7 +46,7 @@ function toBase64(text: string) {
 const write = (repo: string, token: string, file: string, text: string, sha?: string) =>
   github(`${repo}/contents/${file}`, token, {
     method: 'PUT',
-    body: JSON.stringify({ message: 'Abgleich', content: toBase64(text), sha }),
+    body: JSON.stringify({ message: 'Sync', content: toBase64(text), sha }),
   })
 
 // 409/422: Ein anderes Gerät oder der Kalenderabruf war schneller.
@@ -55,10 +55,10 @@ const isConflict = (e: unknown) => e instanceof HttpError && (e.status === 409 |
 /** Legt den Kalender-Link im privaten Repository ab. Dort startet das den Abruf. */
 export async function saveCalendarUrl(input: string) {
   const c = await db.connection.get('github')
-  if (!c) throw new Error('Bitte zuerst den Abgleich verbinden.')
+  if (!c) throw new Error('Please connect sync first.')
   const url = input.trim().replace(/^webcal:/i, 'https:')
   if (!/^https:\/\/[^\s"\\]+$/.test(url) || !URL.canParse(url))
-    throw new Error('Bitte einen vollständigen Link eintragen, der mit https:// beginnt.')
+    throw new Error('Please enter a full link starting with https://.')
   for (let attempt = 1; ; attempt++) {
     try {
       const old = await read(c.repo, c.token, CALENDAR_URL)
@@ -66,7 +66,7 @@ export async function saveCalendarUrl(input: string) {
       break
     } catch (e) {
       if (isConflict(e) && attempt < 4) continue
-      throw new Error(e instanceof HttpError ? e.message : 'GitHub ist gerade nicht erreichbar.')
+      throw new Error(e instanceof HttpError ? e.message : 'GitHub cannot be reached right now.')
     }
   }
   // Der Abruf bei GitHub dauert etwa eine Minute.
@@ -75,19 +75,19 @@ export async function saveCalendarUrl(input: string) {
 
 /** Prüft beim Verbinden, dass das Repository erreichbar und wirklich privat ist. */
 export async function connect(repo: string, token: string) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Bitte das Repository als „name/repository“ eintragen.')
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Please enter the repository as “name/repository”.')
   let info: { private?: boolean }
   try {
     info = await (await github(repo, token)).json()
   } catch (e) {
     if (e instanceof HttpError && e.status === 401)
-      throw new Error('GitHub kennt diesen Schlüssel nicht. Er ist unvollständig kopiert, abgelaufen oder gelöscht.')
+      throw new Error('GitHub does not recognise this token. It was copied incompletely, has expired or was deleted.')
     if (e instanceof HttpError && e.status === 404)
-      throw new Error(`Der Schlüssel ist gültig, sieht „${repo}“ aber nicht. Der Name ist falsch geschrieben, oder das Repository ist beim Schlüssel nicht ausgewählt.`)
+      throw new Error(`The token is valid but cannot see “${repo}”. Either the name is misspelt or the repository is not selected for this token.`)
     if (e instanceof HttpError) throw new Error(e.message)
-    throw new Error('GitHub ist nicht erreichbar.')
+    throw new Error('GitHub cannot be reached.')
   }
-  if (!info.private) throw new Error('Dieses Repository ist öffentlich. Bitte stell es zuerst auf privat.')
+  if (!info.private) throw new Error('This repository is public. Please make it private first.')
   await db.connection.put({ id: 'github', repo, token, lastSync: '' })
 }
 
@@ -130,9 +130,9 @@ export function sync(): Promise<void> {
         await syncOnce()
       } catch (e) {
         const error = !(e instanceof HttpError)
-          ? (e as Error).message.startsWith('Die Datei') ? (e as Error).message : 'GitHub ist gerade nicht erreichbar.'
-          : e.status === 401 ? 'Der Schlüssel ist ungültig oder abgelaufen.'
-          : e.status === 403 ? 'Der Schlüssel darf nicht in das Repository schreiben.'
+          ? (e as Error).message.startsWith('This file') ? (e as Error).message : 'GitHub cannot be reached right now.'
+          : e.status === 401 ? 'The token is invalid or has expired.'
+          : e.status === 403 ? 'The token is not allowed to write to the repository.'
           : e.message
         await db.connection.update('github', { error })
       }

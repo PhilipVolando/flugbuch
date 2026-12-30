@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { saveDefaults } from './db'
 import { syncSoon } from './sync'
 import { loadAirports, toIcao } from './night'
-import { cleanRegistration, optionalFields, roles, type Defaults, type Optional, type Role } from './model'
+import { cleanRegistration, defaultPostFlight, optionalFields, roles, type Defaults, type Optional, type Role } from './model'
 
 export function DefaultsView({ defaults }: { defaults: Defaults }) {
   const [d, setD] = useState(defaults)
@@ -17,6 +17,7 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
       flightNumber: d.flightNumber.trim().toUpperCase(),
       registration: cleanRegistration(d.registration),
       ownName: (d.ownName ?? '').trim(),
+      homeBase: toIcao(d.homeBase ?? '', airports),
       type: d.type.trim().toUpperCase(),
       dep: toIcao(d.dep, airports),
       arr: toIcao(d.arr, airports),
@@ -37,25 +38,36 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
 
   return (
     <form onSubmit={submit}>
-      <header><h1>Standardwerte</h1></header>
-      <p>Neue Flüge starten mit diesen Werten. Du kannst sie in jedem Eintrag ändern.</p>
+      <header><h1>Defaults</h1></header>
+      <p>New flights start with these values. You can change them in every entry.</p>
       <div className="grid">
-        <label className="field"><span>Funktion</span>
+        <label className="field"><span>Function</span>
           <select value={d.role} onChange={e => set({ role: e.target.value as Role | '' })}>
-            <option value="">Keine</option>
+            <option value="">None</option>
             {roles.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        {text('Flugnummer', 'flightNumber')}
-        {text('Flugzeugtyp (ICAO)', 'type')}
-        {text('Kennung', 'registration')}
-        {text('Abflughafen (ICAO)', 'dep')}
-        {text('Zielflughafen (ICAO)', 'arr')}
+        {text('Flight number', 'flightNumber')}
+        {text('Aircraft type (ICAO)', 'type')}
+        {text('Registration', 'registration')}
+        {text('Departure (ICAO)', 'dep')}
+        {text('Arrival (ICAO)', 'arr')}
       </div>
-      <label className="field"><span>Dein Name (erscheint dann nicht in der Crew-Liste)</span>
-        <input value={d.ownName ?? ''} placeholder="Vorname Nachname" onChange={e => set({ ownName: e.target.value })} />
+      <label className="field"><span>Your name (left out of the crew list)</span>
+        <input value={d.ownName ?? ''} placeholder="First name Last name" onChange={e => set({ ownName: e.target.value })} />
       </label>
-      <h2>Angezeigte Felder</h2>
+      <h2>Duty limits</h2>
+      <div className="grid">
+        <label className="field"><span>Home base (ICAO)</span>
+          <input value={d.homeBase ?? ''} placeholder="EDDF" autoCorrect="off" spellCheck={false}
+            onChange={e => set({ homeBase: e.target.value })} />
+        </label>
+        <label className="field"><span>Post-flight duty (minutes)</span>
+          <input type="number" min="0" inputMode="numeric" value={d.postFlight ?? defaultPostFlight}
+            onChange={e => set({ postFlight: Math.max(0, Math.trunc(Number(e.target.value))) })} />
+        </label>
+      </div>
+      <h2>Visible fields</h2>
       <div className="checks">
         {optionalFields.map(([key, label]) => (
           <label key={key}>
@@ -63,8 +75,8 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
           </label>
         ))}
       </div>
-      <button className="primary wide">Speichern</button>
-      {saved && <p role="status">Gespeichert.</p>}
+      <button className="primary wide">Save</button>
+      {saved && <p role="status">Saved.</p>}
     </form>
   )
 }

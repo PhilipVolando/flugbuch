@@ -18,23 +18,23 @@ export function CalendarLink() {
     try {
       await saveCalendarUrl(url)
       setUrl('')
-      setMessage('Link gespeichert. Neue Flüge erscheinen in ein bis drei Minuten als Entwürfe.')
+      setMessage('Link saved. New flights will appear as drafts in one to three minutes.')
     } catch (err) {
       setError((err as Error).message)
     }
     setBusy(false)
   }
 
-  if (!connected) return <p className="hint">Verbinde zuerst den Abgleich, dann kannst du hier deinen Kalender-Link eintragen.</p>
+  if (!connected) return <p className="hint">Connect sync first, then you can add your calendar link here.</p>
   return (
     <form onSubmit={submit}>
-      <p>Trag deinen Kalender-Link (.ics) auf einem Gerät ein. Er gilt für alle verbundenen Geräte.</p>
-      <label className="field"><span>Kalender-Link</span>
+      <p>Add your calendar link (.ics) on one device. It applies to all connected devices.</p>
+      <label className="field"><span>Calendar link</span>
         <input type="url" value={url} placeholder="https://…" autoComplete="off" onChange={e => setUrl(e.target.value)} />
       </label>
       {error && <p role="alert" className="errors">{error}</p>}
       {message && <p role="status">{message}</p>}
-      <button className="primary wide" disabled={busy || !url}>Link speichern</button>
+      <button className="primary wide" disabled={busy || !url}>Save link</button>
     </form>
   )
 }

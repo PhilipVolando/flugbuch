@@ -10,19 +10,19 @@ export function CrewView({ flights, ownName }: { flights: Flight[]; ownName: str
     <>
       <header><h1>Crew</h1></header>
       {all.length === 0
-        ? <p className="hint">Hier erscheint, mit wem du geflogen bist, sobald du Flüge mit Crew bestätigt hast.</p>
-        : <label className="field"><span>Name suchen</span>
+        ? <p className="hint">The people you have flown with appear here once you confirm flights with crew.</p>
+        : <label className="field"><span>Search name</span>
             <input type="search" value={search} onChange={e => setSearch(e.target.value)} />
           </label>}
       {!ownName && all.length > 0 &&
-        <p className="hint">Trag unter Mehr &gt; Standards deinen Namen ein, dann erscheinst du hier nicht selbst.</p>}
+        <p className="hint">Add your name under More &gt; Defaults to leave yourself out of this list.</p>}
       <ul className="people">
         {found.map(p => (
           <li key={p.name}>
             <details className="card">
               <summary>
-                <span><strong>{p.name}</strong><small>{p.positions.join(', ')} · zuletzt {showDate(p.flights[0].date)}</small></span>
-                <span className="time">{p.flights.length} {p.flights.length === 1 ? 'Flug' : 'Flüge'}</span>
+                <span><strong>{p.name}</strong><small>{p.positions.join(', ')} · last flown {showDate(p.flights[0].date)}</small></span>
+                <span className="time">{p.flights.length} {p.flights.length === 1 ? 'flight' : 'flights'}</span>
               </summary>
               <ul>
                 {p.flights.map(f => <li key={f.id}>{showDate(f.date)} · {f.flightNumber} {f.dep} – {f.arr}</li>)}

@@ -26,8 +26,8 @@ test('Kennung mit und ohne Bindestrich ist dasselbe Flugzeug', () => {
 
 test('Prüfung meldet fehlende und zu lange Zeiten', () => {
   expect(validate(flight)).toEqual([])
-  expect(validate({ ...flight, copilot: 0 })).toEqual(['Funktionszeit fehlt.'])
-  expect(validate({ ...flight, night: 500 })).toEqual(['Nacht ist länger als die Gesamtzeit.'])
+  expect(validate({ ...flight, copilot: 0 })).toEqual(['Function time is missing.'])
+  expect(validate({ ...flight, night: 500 })).toEqual(['Night time is longer than the total time.'])
 })
 
 test('Simulatorzeit zählt nicht zur Flugzeit', () => {

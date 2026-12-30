@@ -4,12 +4,12 @@ import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
 import { loadAirports, nightMinutes, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, emptyFlight, formatMinutes, looksLikeFstd, roles, toMinutes, validate,
-  type Aircraft, type Defaults, type Flight, type Operation, type Optional, type Role,
+  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, roles, toMinutes, validate,
+  type Aircraft, type Defaults, type DutyType, type Flight, type Operation, type Optional, type Role,
 } from './model'
 
 const durations = [
-  ...roles, ['night', 'Nacht'], ['ifr', 'IFR'],
+  ...roles, ['night', 'Night'], ['ifr', 'IFR'],
 ] as const
 type Duration = (typeof durations)[number][0]
 
@@ -85,20 +85,20 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     if (looksLikeFstd(registration)) {
       set({ kind: 'fstd' })
       setPlane({ manufacturer: '', type: '', icaoType: defaults.type })
-      setLookupText('Als Simulator erkannt. Falls das nicht stimmt, ändere die Art.')
+      setLookupText('Recognised as a simulator. If that is wrong, change the entry type.')
       return
     }
     setPlane({ manufacturer: '', type: '', icaoType: flight?.draft?.type ?? defaults.type })
-    setLookupText('Typ wird abgefragt …')
+    setLookupText('Looking up type …')
     const result = await lookupAircraft(cleanRegistration(registration))
     if (lastLookup.current !== key) return
     if (result.status === 'found') {
       setPlane(result)
-      setLookupText('Typ von adsbdb.com übernommen. Bitte prüfen.')
+      setLookupText('Type taken from adsbdb.com. Please check.')
     } else {
       setLookupText(result.status === 'unknown'
-        ? 'Kennung nicht gefunden. Bitte Typ eintragen oder prüfen.'
-        : 'Abfrage nicht möglich. Bitte Typ eintragen oder prüfen.')
+        ? 'Registration not found. Please enter or check the type.'
+        : 'Lookup not possible. Please enter or check the type.')
     }
   }
 
@@ -107,14 +107,18 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     const found: string[] = []
     let entry: Flight
     const aircraftId = aircraftKey(registration)
-    if (f.kind === 'fstd') {
-      entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId,
+    if (f.kind === 'duty') {
+      entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
+        dutyType: f.dutyType ?? 'ground', remarks: f.remarks }
+    } else if (f.kind === 'fstd') {
+      if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
+      entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
         remarks: f.remarks, total: toMinutes(fstdTime) ?? 0 }
     } else {
       const minutes = {} as Record<Duration, number>
       for (const [key, label] of durations) {
         const value = text[key].trim() ? toMinutes(text[key]) : 0
-        if (value === null) found.push(`${label}: Bitte als Stunden:Minuten eintragen, zum Beispiel 1:30.`)
+        if (value === null) found.push(`${label}: please enter as hours:minutes, for example 1:30.`)
         minutes[key] = value ?? 0
       }
       entry = { ...f, ...minutes, total: block, aircraftId, nightManual: manual.night !== undefined,
@@ -122,10 +126,17 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
         flightNumber: f.flightNumber.trim().toUpperCase(), crew: (f.crew ?? '').trim(), draft: undefined }
     }
     found.push(...validate(entry))
-    if (!plane.icaoType.trim()) found.push('Typ fehlt.')
+    if (entry.kind !== 'duty' && !plane.icaoType.trim()) found.push('Type is missing.')
     setErrors(found)
     if (found.length) return
 
+    if (entry.kind !== 'duty') await rememberAircraft(entry)
+    await saveFlight(entry)
+    syncSoon()
+    onClose()
+  }
+
+  async function rememberAircraft(entry: Flight) {
     const old = aircraft.find(a => a.id === entry.aircraftId)
     const next: Aircraft = {
       id: entry.aircraftId, updatedAt: '',
@@ -135,13 +146,10 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     }
     if (!old || old.type !== next.type || old.icaoType !== next.icaoType || Boolean(old.fstd) !== next.fstd)
       await saveAircraft(next)
-    await saveFlight(entry)
-    syncSoon()
-    onClose()
   }
 
   async function remove() {
-    if (!confirm('Diesen Eintrag löschen?')) return
+    if (!confirm('Delete this entry?')) return
     await deleteFlight(f.id)
     syncSoon()
     onClose()
@@ -153,37 +161,48 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
     <main>
       <form onSubmit={submit} noValidate>
         <header>
-          <h1>{flight ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h1>
-          <button type="button" onClick={onClose}>Abbrechen</button>
+          <h1>{flight ? 'Edit entry' : 'New entry'}</h1>
+          <button type="button" onClick={onClose}>Cancel</button>
         </header>
 
-        {flight?.draft && <p className="hint">Aus dem Kalender. Passe die Zeiten an, falls sie vom Plan abweichen. Mit dem Speichern bestätigst du den Flug.</p>}
+        {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. Saving confirms the flight.</p>}
 
         <div className="grid">
-          <Field label="Kennung">
+          {f.kind !== 'duty' && <><Field label="Registration">
             <input {...code} list="registrations" value={registration} placeholder="D-EABC"
               onChange={e => setRegistration(e.target.value)} onBlur={registrationDone} />
           </Field>
-          <Field label="Typ (ICAO)">
+          <Field label="Type (ICAO)">
             <input {...code} value={plane.icaoType} placeholder="A339"
               onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
-          </Field>
-          <Field label="Art">
+          </Field></>}
+          <Field label="Entry type">
             <select value={f.kind} onChange={e => set({ kind: e.target.value as Flight['kind'] })}>
-              <option value="flight">Flug</option>
+              <option value="flight">Flight</option>
               <option value="fstd">Simulator (FSTD)</option>
+              <option value="duty">Other duty</option>
             </select>
           </Field>
-          <Field label="Datum (UTC)">
+          <Field label="Date (UTC)">
             <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} />
           </Field>
-          {visible('model') && <Field label="Modell">
-            <input value={plane.type} onChange={e => setPlane({ ...plane, type: e.target.value })} />
-          </Field>}
-          {f.kind === 'fstd' && <Field label="Dauer (h:mm)">
+          {f.kind === 'fstd' && <Field label="Session time (h:mm)">
             <input value={fstdTime} placeholder="0:00" onChange={e => setFstdTime(e.target.value)} />
           </Field>}
-          {f.kind === 'flight' && visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flugnummer">
+          {f.kind === 'duty' && <Field label="Duty">
+            <select value={f.dutyType ?? 'ground'} onChange={e => set({ dutyType: e.target.value as DutyType })}>
+              {dutyTypes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </Field>}
+          {f.kind !== 'flight' && <>
+            <Field label="Duty start (UTC)">
+              <input type="time" value={f.off} onChange={e => set({ off: e.target.value })} />
+            </Field>
+            <Field label="Duty end (UTC)">
+              <input type="time" value={f.on} onChange={e => set({ on: e.target.value })} />
+            </Field>
+          </>}
+          {f.kind === 'flight' && visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
             <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
           </Field>}
         </div>
@@ -194,86 +213,90 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
 
         {f.kind === 'flight' && (
           <>
-            <h2>Strecke und Blockzeiten (UTC)</h2>
+            <h2>Route and block times (UTC)</h2>
             <div className="grid">
-              <Field label="Von (ICAO)">
+              <Field label="From (ICAO)">
                 <input {...code} value={f.dep} onChange={e => set({ dep: e.target.value })}
                   onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
               </Field>
-              <Field label="Nach (ICAO)">
+              <Field label="To (ICAO)">
                 <input {...code} value={f.arr} onChange={e => set({ arr: e.target.value })}
                   onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
               </Field>
               {f.scheduled && <>
-                <p className="planned"><small>Off-Block geplant</small>{f.scheduled.off}</p>
-                <p className="planned"><small>On-Block geplant</small>{f.scheduled.on}</p>
+                <p className="planned"><small>Scheduled off-block</small>{f.scheduled.off}</p>
+                <p className="planned"><small>Scheduled on-block</small>{f.scheduled.on}</p>
               </>}
-              <Field label="Off-Block tatsächlich">
+              <Field label="Report time">
+                <input type="time" value={f.report ?? ''} onChange={e => set({ report: e.target.value || undefined })} />
+              </Field>
+              <span />
+              <Field label="Actual off-block">
                 <input type="time" value={f.off} onChange={e => set({ off: e.target.value })} />
               </Field>
-              <Field label="On-Block tatsächlich">
+              <Field label="Actual on-block">
                 <input type="time" value={f.on} onChange={e => set({ on: e.target.value })} />
               </Field>
             </div>
-            <p className="total">Gesamtzeit <strong>{formatMinutes(block)}</strong></p>
+            <p className="total">Total time <strong>{formatMinutes(block)}</strong></p>
 
-            <h2>Zeiten</h2>
+            <h2>Times</h2>
             <div className="grid">
-              <Field label="Betriebsart">
+              <Field label="Operation">
                 <select value={f.operation} onChange={e => set({ operation: e.target.value as Operation })}>
-                  <option value="SP_SE">Single-Pilot, einmotorig</option>
-                  <option value="SP_ME">Single-Pilot, mehrmotorig</option>
-                  <option value="MP">Multi-Pilot</option>
+                  <option value="SP_SE">Single-pilot, single-engine</option>
+                  <option value="SP_ME">Single-pilot, multi-engine</option>
+                  <option value="MP">Multi-pilot</option>
                 </select>
               </Field>
-              <Field label="Funktion">
+              <Field label="Function">
                 <select value={role} onChange={e => changeRole(e.target.value as Role | '')}>
-                  <option value="">Bitte wählen</option>
+                  <option value="">Please select</option>
                   {roles.filter(([key]) => visible(key, key === role))
                     .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </Field>
-              <Field label="Name des PIC">
+              <Field label="Name of PIC">
                 <input value={f.picName} onChange={e => set({ picName: e.target.value })} />
               </Field>
               {durations.filter(([key]) => key === 'night' || visible(key, Boolean(text[key]))).map(([key, label]) => (
                 <div className="field" key={key}>
-                  <label htmlFor={key}>{key === 'night' && manual.night === undefined ? 'Nacht (automatisch)' : label}</label>
+                  <label htmlFor={key}>{key === 'night' && manual.night === undefined ? 'Night (automatic)' : label}</label>
                   <div className="row">
                     <input id={key} value={text[key]} placeholder="0:00"
                       onChange={e => setManual({ ...manual, [key]: e.target.value })} />
                     {key !== 'night'
-                      ? <button type="button" disabled={!block} aria-label={`${label}: Gesamtzeit übernehmen`}
-                          onClick={() => setManual({ ...manual, [key]: formatMinutes(block) })}>Gesamt</button>
+                      ? <button type="button" disabled={!block} aria-label={`${label}: use total time`}
+                          onClick={() => setManual({ ...manual, [key]: formatMinutes(block) })}>Total</button>
                       : manual.night !== undefined &&
-                        <button type="button" onClick={() => setManual({ ...manual, night: undefined })}>Automatisch</button>}
+                        <button type="button" onClick={() => setManual({ ...manual, night: undefined })}>Automatic</button>}
                   </div>
                 </div>
               ))}
-              <Field label="Landungen Tag">
+              <Field label="Landings day">
                 <input type="number" min="0" inputMode="numeric" value={f.landingsDay}
                   onChange={e => set({ landingsDay: Math.max(0, Math.trunc(Number(e.target.value))) })} />
               </Field>
-              <Field label="Landungen Nacht">
+              <Field label="Landings night">
                 <input type="number" min="0" inputMode="numeric" value={f.landingsNight}
                   onChange={e => set({ landingsNight: Math.max(0, Math.trunc(Number(e.target.value))) })} />
               </Field>
             </div>
             {block > 0 && airports && night === null &&
-              <p className="hint">Nachtzeit nicht berechnet: Datum oder Flughafen fehlt oder ist unbekannt.</p>}
-            {visible('crew', Boolean(f.crew)) && <Field label="Crew (eine Person je Zeile)">
+              <p className="hint">Night time not calculated: date or airport is missing or unknown.</p>}
+            {visible('crew', Boolean(f.crew)) && <Field label="Crew (one person per line)">
               <textarea rows={4} value={f.crew ?? ''} onChange={e => set({ crew: e.target.value })} />
             </Field>}
           </>
         )}
 
-        <Field label="Bemerkungen">
+        <Field label="Remarks">
           <textarea rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
         </Field>
 
         {errors.length > 0 && <ul className="errors" role="alert">{errors.map(e => <li key={e}>{e}</li>)}</ul>}
-        <button className="primary wide">Speichern</button>
-        {flight && <button type="button" className="danger wide" onClick={remove}>Löschen</button>}
+        <button className="primary wide">Save</button>
+        {flight && <button type="button" className="danger wide" onClick={remove}>Delete</button>}
       </form>
     </main>
   )

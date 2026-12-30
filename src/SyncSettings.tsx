@@ -34,28 +34,28 @@ export function SyncSettings() {
   if (connection)
     return (
       <>
-        <p>Verbunden mit {connection.repo}.</p>
+        <p>Connected to {connection.repo}.</p>
         <p role="status" className={connection.error ? 'errors' : 'hint'}>
           {connection.error || (connection.lastSync
-            ? `Zuletzt abgeglichen: ${new Date(connection.lastSync).toLocaleString('de-DE')}`
-            : 'Noch nicht abgeglichen.')}
+            ? `Last synced: ${new Date(connection.lastSync).toLocaleString('en-GB')}`
+            : 'Not synced yet.')}
         </p>
-        <button className="wide" disabled={busy} onClick={syncNow}>Jetzt abgleichen</button>
-        <button className="danger wide" onClick={() => db.connection.delete('github')}>Verbindung auf diesem Gerät trennen</button>
+        <button className="wide" disabled={busy} onClick={syncNow}>Sync now</button>
+        <button className="danger wide" onClick={() => db.connection.delete('github')}>Disconnect this device</button>
       </>
     )
   return (
     <form onSubmit={submit}>
-      <p>Verbinde jedes Gerät mit demselben privaten GitHub-Repository.</p>
+      <p>Connect every device to the same private GitHub repository.</p>
       <label className="field"><span>Repository</span>
-        <input value={repo} placeholder="name/flugbuch-daten" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        <input value={repo} placeholder="name/repository" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           onChange={e => setRepo(e.target.value)} />
       </label>
-      <label className="field"><span>Schlüssel</span>
+      <label className="field"><span>Access token</span>
         <input type="password" value={token} autoComplete="off" onChange={e => setToken(e.target.value)} />
       </label>
       {message && <p role="alert" className="errors">{message}</p>}
-      <button className="primary wide" disabled={busy || !repo || !token}>Verbinden</button>
+      <button className="primary wide" disabled={busy || !repo || !token}>Connect</button>
     </form>
   )
 }

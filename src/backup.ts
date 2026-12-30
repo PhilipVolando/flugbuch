@@ -31,13 +31,13 @@ export function parseBackup(text: string): Backup {
   try {
     data = JSON.parse(text)
   } catch {
-    throw new Error('Die Datei ist keine gültige Sicherung.')
+    throw new Error('This file is not a valid backup.')
   }
   if (data?.app !== 'flugbuch' || data.version !== 1 ||
       !Array.isArray(data.flights) || !data.flights.every(isRecord) ||
       !Array.isArray(data.aircraft) || !data.aircraft.every(isRecord) ||
       !Array.isArray(data.defaults) || !data.defaults.every(isRecord))
-    throw new Error('Die Datei ist keine gültige Sicherung.')
+    throw new Error('This file is not a valid backup.')
   return data
 }
 

@@ -36,4 +36,4 @@ export function colleagues(flights: Flight[], ownName: string): Colleague[] {
 }
 
 export const typeOf = (f: Flight, aircraft: Map<string, Aircraft>) =>
-  aircraft.get(f.aircraftId)?.icaoType || 'Ohne Typ'
+  aircraft.get(f.aircraftId)?.icaoType || 'No type'

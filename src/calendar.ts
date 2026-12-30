@@ -31,9 +31,12 @@ const utc = (value = '') => {
 
 /** Liest Flüge aus dem Kalender von cube.aero. Andere Termine werden ausgelassen. */
 export function readFlights(ics: string, airports: Airports): Flight[] {
-  if (!ics.trimStart().startsWith('BEGIN:VCALENDAR')) throw new Error('Die Datei ist kein Kalender.')
+  if (!ics.trimStart().startsWith('BEGIN:VCALENDAR')) throw new Error('This file is not a calendar.')
   const flights: Flight[] = []
-  for (const event of readEvents(ics)) {
+  const events = readEvents(ics)
+  // Der Check-in endet genau mit dem geplanten Off-Block.
+  const reports = new Map(events.filter(e => e.SUMMARY?.trim() === 'C/I').map(e => [e.DTEND, utc(e.DTSTART)?.time]))
+  for (const event of events) {
     const flight = /^([A-Z0-9]{2} ?\d{1,4}[A-Z]?) ([A-Z]{3,4})-([A-Z]{3,4})$/.exec(event.SUMMARY?.trim() ?? '')
     const start = utc(event.DTSTART)
     const end = utc(event.DTEND)
@@ -49,6 +52,7 @@ export function readFlights(ics: string, airports: Airports): Flight[] {
       id: `ics-${start.date}-${number}-${flight[2]}`,
       date: start.date, flightNumber: number,
       dep: toIcao(flight[2], airports), off: start.time, arr: toIcao(flight[3], airports), on: end.time,
+      ...(reports.get(event.DTSTART) && { report: reports.get(event.DTSTART) }),
       scheduled: { off: start.time, on: end.time },
       operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
       picName: crew.find(c => c.position === 'CP')?.name ?? '',
