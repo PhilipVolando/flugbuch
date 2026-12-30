@@ -28,7 +28,8 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
   const known = aircraft.find(a => a.id === (flight ? flight.aircraftId : aircraftKey(defaults.registration)))
   const [registration, setRegistration] = useState(known?.registration ?? (flight ? flight.draft?.registration ?? '' : defaults.registration))
   const [plane, setPlane] = useState({
-    manufacturer: known?.manufacturer ?? '', type: known?.type ?? (flight ? flight.draft?.type ?? '' : defaults.type), icaoType: known?.icaoType ?? '',
+    manufacturer: known?.manufacturer ?? '', type: known?.type ?? '',
+    icaoType: known?.icaoType ?? (flight ? flight.draft?.type ?? '' : defaults.type),
   })
   const [lookupText, setLookupText] = useState('')
   const lastLookup = useRef(aircraftKey(known?.registration ?? ''))
@@ -76,7 +77,7 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
       setLookupText('')
       return
     }
-    setPlane({ manufacturer: '', type: flight?.draft?.type ?? defaults.type, icaoType: '' })
+    setPlane({ manufacturer: '', type: '', icaoType: flight?.draft?.type ?? defaults.type })
     setLookupText('Typ wird abgefragt …')
     const result = await lookupAircraft(cleanRegistration(registration))
     if (lastLookup.current !== key) return
@@ -109,7 +110,7 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
         flightNumber: f.flightNumber.trim().toUpperCase(), fstdType: '', crew: (f.crew ?? '').trim(), draft: undefined }
     }
     found.push(...validate(entry))
-    if (entry.kind === 'flight' && !plane.type.trim()) found.push('Flugzeugtyp fehlt.')
+    if (entry.kind === 'flight' && !plane.icaoType.trim()) found.push('Flugzeugtyp fehlt.')
     setErrors(found)
     if (found.length) return
 
@@ -191,18 +192,19 @@ export function FlightForm({ flight, aircraft, defaults, onClose }: {
                 <input {...code} list="registrations" value={registration} placeholder="D-EABC"
                   onChange={e => setRegistration(e.target.value)} onBlur={registrationDone} />
               </Field>
-              <Field label="Typ">
-                <input value={plane.type} onChange={e => setPlane({ ...plane, type: e.target.value })} />
+              <Field label="Typ (ICAO)">
+                <input {...code} value={plane.icaoType} placeholder="A339"
+                  onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
               </Field>
               <Field label="Hersteller">
                 <input value={plane.manufacturer} onChange={e => setPlane({ ...plane, manufacturer: e.target.value })} />
               </Field>
-              <Field label="ICAO-Typ">
-                <input {...code} value={plane.icaoType} onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
+              <Field label="Modell">
+                <input value={plane.type} onChange={e => setPlane({ ...plane, type: e.target.value })} />
               </Field>
             </div>
             <datalist id="registrations">
-              {aircraft.map(a => <option key={a.id} value={a.registration}>{a.type}</option>)}
+              {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
             </datalist>
             {lookupText && <p className="hint" role="status">{lookupText}</p>}
 

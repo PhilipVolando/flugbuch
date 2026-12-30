@@ -21,7 +21,7 @@ test('Flug mit Kapitän als PIC und ganzer Crew', () => {
   expect(rest).toEqual([])
   expect(f).toMatchObject({
     date: '2026-03-05', flightNumber: 'XX100', dep: 'AAA', off: '08:15', arr: 'BBB', on: '16:40',
-    operation: 'MP', picName: 'MUSTER, ERIKA', draft: { registration: 'D-ABCD', type: '339' },
+    operation: 'MP', picName: 'MUSTER, ERIKA', draft: { registration: 'D-ABCD', type: 'A339' },
     crew: 'CP MUSTER, ERIKA\nFO BEISPIEL, MAX\nPU TEST, ANNA MARIA',
   })
   expect(() => readFlights('kein Kalender')).toThrow()

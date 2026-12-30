@@ -37,8 +37,8 @@ export interface Flight extends Synced {
 export interface Aircraft extends Synced {
   registration: string
   manufacturer: string
-  type: string
-  icaoType: string
+  type: string // Modell, zum Beispiel A330 941N
+  icaoType: string // Typ nach ICAO Doc 8643, zum Beispiel A339
 }
 
 export const roles = [

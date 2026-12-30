@@ -17,6 +17,12 @@ function readEvents(ics: string): Record<string, string>[] {
   return events
 }
 
+/** Der Kalender nennt IATA-Codes, das Flugbuch führt ICAO-Codes. Andere Typen liefert die Abfrage zur Kennung. */
+const icaoTypes: Record<string, string> = {
+  319: 'A319', 320: 'A320', 321: 'A321', '32N': 'A20N', '32Q': 'A21N',
+  332: 'A332', 333: 'A333', 339: 'A339', 738: 'B738', 753: 'B753', 763: 'B763',
+}
+
 const utc = (value = '') => {
   const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)\d\dZ$/.exec(value)
   return m && { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` }
@@ -45,7 +51,7 @@ export function readFlights(ics: string): Flight[] {
       operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
       picName: crew.find(c => c.position === 'CP')?.name ?? '',
       crew: crew.map(c => `${c.position} ${c.name}`).join('\n'),
-      draft: { registration: plane?.[1].replace(/^D([A-Z]{4})$/, 'D-$1') ?? '', type: plane?.[2] ?? '' },
+      draft: { registration: plane?.[1].replace(/^D([A-Z]{4})$/, 'D-$1') ?? '', type: icaoTypes[plane?.[2] ?? ''] ?? '' },
     })
   }
   return flights

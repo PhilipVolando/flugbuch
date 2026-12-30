@@ -14,7 +14,7 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
       ...d,
       flightNumber: d.flightNumber.trim().toUpperCase(),
       registration: cleanRegistration(d.registration),
-      type: d.type.trim(),
+      type: d.type.trim().toUpperCase(),
       dep: d.dep.trim().toUpperCase(),
       arr: d.arr.trim().toUpperCase(),
     })
@@ -40,7 +40,7 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
           </select>
         </label>
         {text('Flugnummer', 'flightNumber')}
-        {text('Flugzeugtyp', 'type')}
+        {text('Flugzeugtyp (ICAO)', 'type')}
         {text('Kennung', 'registration')}
         {text('Abflughafen', 'dep')}
         {text('Zielflughafen', 'arr')}

@@ -57,7 +57,7 @@ export function FlightList({ flights, aircraft, onOpen, onNew }: {
               <button onClick={() => onOpen(f)}>
                 <span>
                   <strong>{f.dep} – {f.arr}</strong>
-                  <small>{showDate(f.date)} · {f.flightNumber} · {f.draft?.registration}</small>
+                  <small>{showDate(f.date)} · {f.flightNumber} · {f.draft?.registration} {f.draft?.type}</small>
                 </span>
                 <span className="time">{formatMinutes(blockTime(f.off, f.on) ?? 0)}</span>
               </button>
