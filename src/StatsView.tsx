@@ -40,6 +40,7 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
     ...(t.instructor ? [['Instructor', formatMinutes(t.instructor)] as [string, string]] : []),
     ['Night', formatMinutes(t.night)],
     ['Night share', `${t.total ? Math.round((t.night / t.total) * 100) : 0}%`],
+    ['Take-offs', String(t.takeoffs)],
     ['Landings', String(t.landings)],
     ['Airports', String(new Set(real.flatMap(f => [f.dep, f.arr])).size)],
     ['Simulator', formatMinutes(t.fstd)],

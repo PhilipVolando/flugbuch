@@ -2,6 +2,7 @@ import { db } from './db'
 import {
   aircraftKey, blockTime, cleanRegistration, crewMembers, emptyFlight, looksLikeFstd, validate, type Aircraft, type Flight,
 } from './model'
+import { withNight } from './nightTime'
 import { loadAirports, toIcao, type Airports } from './night'
 import { decode, readCsv, readXlsx, unzip } from './table'
 
@@ -67,9 +68,10 @@ function personName(name: string, lastFirst: boolean, known: Map<string, string>
 const knownNames = (names: string[]) => new Map(names.map(n => [nameKey(n), n]))
 
 /** Prüft die Einträge. Ohne Zeit oder Strecke ist ein Eintrag nicht verwendbar, andere Lücken werden nur gemeldet. */
-function collect(entries: Flight[], aircraft: Map<string, Aircraft>, warnings: string[], skipped: string[]): Logbook {
+function collect(entries: Flight[], airports: Airports, aircraft: Map<string, Aircraft>, warnings: string[], skipped: string[]): Logbook {
   const flights: Flight[] = []
-  for (const f of entries) {
+  for (const entry of entries) {
+    const f = withNight(entry, airports)
     const errors = validate(f)
     if (!/^\d{4}-\d\d-\d\d$/.test(f.date) || f.total <= 0 || (f.kind === 'flight' && (!f.dep || !f.arr || !f.off || !f.on)))
       skipped.push(`${label(f)}: ${f.date && f.dep && f.arr && f.off && f.on ? 'No flight time.' : errors[0] ?? 'Incomplete.'}`)
@@ -194,15 +196,16 @@ export function readPilotLog(data: unknown, { airports, ownName, knownNames: nam
       operation: multiPilot ? 'MP' : number(plane, 'Power') === 1 ? 'SP_SE' : 'SP_ME',
       total: number(m, 'minTOTAL'), picName: members[0],
       crew: members.map((name, i) => name && positions[i] + name).filter(Boolean).join('\n'),
+      pf: m.PF === true, takeoffsDay: number(m, 'ToDay'), takeoffsNight: number(m, 'ToNight'), movementsManual: true,
       landingsDay: number(m, 'LdgDay'), landingsNight: number(m, 'LdgNight'),
       night: number(m, 'minNIGHT'), nightManual: true, ifr: number(m, 'minIFR'),
       // PICUS zählt als Co-pilot, mit Vermerk.
-      pic: number(m, 'minPIC'), copilot: number(m, 'minCOP') + picus,
+      pic: number(m, 'minPIC'), copilot: number(m, 'minCOP') + picus, ...(picus && { picus }),
       dual: number(m, 'minDUAL'), instructor: number(m, 'minINSTR'),
     }
   })
   const warnings = unsure.size ? [`Please check the order of these names: ${[...unsure].join(', ')}.`] : []
-  return collect(entries, aircraft, warnings, [])
+  return collect(entries, airports, aircraft, warnings, [])
 }
 
 // ---------- CSV und Excel ----------
@@ -232,6 +235,9 @@ const columns = {
   instructor: ['instructor', 'timeinstructor', 'dualgiven', 'cfi'],
   night: ['night', 'timenight', 'nighttime', 'nacht'],
   ifr: ['ifr', 'timeifr', 'ifrtime'],
+  pf: ['pf', 'pilotflying'],
+  takeoffsDay: ['takeoffsday', 'today', 'daytakeoffs'],
+  takeoffsNight: ['takeoffsnight', 'tonight', 'nighttakeoffs'],
   landingsDay: ['landingsday', 'ldgday', 'daylandings', 'daylandingsfullstop'],
   landingsNight: ['landingsnight', 'ldgnight', 'nightlandings', 'nightlandingsfullstop'],
   picName: ['picname', 'nameofpic', 'pilot1name', 'namepic', 'captain'],
@@ -343,6 +349,9 @@ export function readTable(rows: string[][], excel: boolean, { airports, ownName,
       ...(scheduled.off && scheduled.on && { scheduled }),
       operation: multiPilot ? 'MP' : 'SP_SE', total, picName: members[0],
       crew: members.slice(1).some(Boolean) ? members.filter(Boolean).join('\n') : '',
+      ...(at.pf >= 0 && { pf: yes(get(row, 'pf')) }),
+      ...((at.takeoffsDay >= 0 || at.takeoffsNight >= 0) && { takeoffsDay: count('takeoffsDay'), takeoffsNight: count('takeoffsNight') }),
+      movementsManual: true, ...(picus && { picus }),
       landingsDay: count('landingsDay'), landingsNight: count('landingsNight'),
       night: duration('night'), ...(nightGiven && { nightManual: true }), ifr: duration('ifr'),
       // Dezimalstunden sind auf 6 Minuten gerundet und dürfen die Blockzeit nicht knapp überschreiten.
@@ -352,8 +361,7 @@ export function readTable(rows: string[][], excel: boolean, { airports, ownName,
     }
   })
   if (differing) warnings.push(`In ${differing} rows the total time differs from off-block to on-block. The block times are used.`)
-  if (at.night < 0) warnings.push('No night column found. Night time is 0 until you open and save a flight.')
-  return collect(entries, aircraft, warnings, [])
+  return collect(entries, airports, aircraft, warnings, [])
 }
 
 // ---------- Datei und Speichern ----------
@@ -397,6 +405,7 @@ export interface Preview extends Logbook {
   found: number
   existing: number // schon im Flugbuch, davon `drafts` unbestätigt aus dem Kalender
   drafts: number
+  additions: Flight[] // vorhandene Flüge, denen nur PF/PM und Starts fehlen
 }
 
 /** Liest die Datei und lässt Einträge weg, die es im Flugbuch schon gibt. Speichert noch nichts. */
@@ -410,17 +419,23 @@ export async function previewImport(data: Uint8Array<ArrayBuffer>): Promise<Prev
   const ids = new Set(stored.map(f => f.id))
   const live = stored.filter(f => !f.deleted && f.date)
   let drafts = 0
+  const byId = new Map(book.flights.map(f => [f.id, f]))
+  const additions = live.flatMap(old => {
+    const { pf, takeoffsDay, takeoffsNight } = byId.get(old.id) ?? {}
+    return old.kind !== 'flight' || old.draft || old.takeoffsDay !== undefined || takeoffsDay === undefined ? []
+      : [{ ...old, pf: old.pf ?? pf, takeoffsDay, takeoffsNight, movementsManual: true }]
+  })
   const flights = book.flights.filter(f => {
     if (ids.has(f.id)) return false
     const match = live.find(e => sameFlight(e, f))
     if (match?.draft) drafts++
     return !match
   })
-  return { ...book, flights, found: book.flights.length, existing: book.flights.length - flights.length, drafts }
+  return { ...book, flights, found: book.flights.length, existing: book.flights.length - flights.length, drafts, additions }
 }
 
-/** Speichert die Vorschau. Vorhandene Flüge und Flugzeuge bleiben unverändert. */
-export async function saveImport({ flights, aircraft }: Logbook) {
+/** Speichert die Vorschau. Vorhandene Flüge erhalten nur fehlende Starts, Flugzeuge bleiben unverändert. */
+export async function saveImport({ flights, aircraft, additions }: Preview) {
   const updatedAt = new Date().toISOString()
   const used = new Set(flights.map(f => f.aircraftId))
   await db.transaction('rw', db.flights, db.aircraft, async () => {
@@ -428,6 +443,8 @@ export async function saveImport({ flights, aircraft }: Logbook) {
       const old = await db.aircraft.get(a.id)
       if (used.has(a.id) && (!old || old.deleted)) await db.aircraft.put({ ...a, updatedAt })
     }
+    for (const { id, pf, takeoffsDay, takeoffsNight, movementsManual } of additions)
+      await db.flights.update(id, { pf, takeoffsDay, takeoffsNight, movementsManual, updatedAt })
     await db.flights.bulkAdd(flights.map(f => ({ ...f, updatedAt })))
   })
   return flights.length

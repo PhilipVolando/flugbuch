@@ -5,9 +5,9 @@ import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
 import { SignatureField, type NewSignature } from './SignatureField'
 import { Segments } from './ui'
-import { loadAirports, nightMinutes, toIcao, type Airports } from './night'
+import { loadAirports, nightMinutes, nightMovements, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, roles, secondPilot, toMinutes,
+  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, toMinutes,
   validate, withSecondPilot,
   type Aircraft, type Defaults, type DutyType, type Flight, type Operation, type Optional, type Role,
 } from './model'
@@ -16,6 +16,10 @@ const durations = [
   ...roles, ['night', 'Night'], ['ifr', 'IFR'],
 ] as const
 type Duration = (typeof durations)[number][0]
+
+const movementKeys = ['takeoffsDay', 'takeoffsNight', 'landingsDay', 'landingsNight'] as const
+type Movements = Partial<Pick<Flight, (typeof movementKeys)[number]>>
+const movementsOf = (f: Flight): Movements => Object.fromEntries(movementKeys.map(key => [key, f[key]]))
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) =>
   <label className="field"><span>{label}</span>{children}</label>
@@ -56,9 +60,16 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const lastLookup = useRef(aircraftKey(known?.registration ?? ''))
   // Von Hand geänderte und gespeicherte Dauern. Alle übrigen werden berechnet.
   const [manual, setManual] = useState<Partial<Record<Duration, string>>>(() => flight?.kind === 'flight' && !flight.draft
-    ? Object.fromEntries(durations.filter(([key]) => key !== 'night' || flight.nightManual)
-        .map(([key]) => [key, flight[key] ? formatMinutes(flight[key]) : '']))
+    ? Object.fromEntries(durations.map(([key]) => {
+        const value = key === 'copilot' ? flight.copilot - picusTime(flight) : flight[key]
+        return [key, value ? formatMinutes(value) : '']
+      }))
     : {})
+  const [picus, setPicus] = useState(() => flight && picusTime(flight) ? formatMinutes(picusTime(flight)) : '')
+  const [pf, setPf] = useState(flight?.pf)
+  // Von Hand gezählte Starts und Landungen. Ältere Einträge ohne PF/PM behalten ihre Werte.
+  const [counted, setCounted] = useState<Movements | undefined>(() =>
+    flight?.kind === 'flight' && !flight.draft && (flight.pf === undefined || flight.movementsManual) ? movementsOf(flight) : undefined)
   const [role, setRole] = useState<Role | ''>(() => source && !source.draft
     ? roles.find(([key]) => source[key] > 0)?.[0] ?? ''
     : defaults.role)
@@ -69,6 +80,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const [split, setSplit] = useState(false) // Zeit auf mehrere Funktionen verteilen
   // Zweiter Pilot, solange von Hand geändert. Sonst aus der Crew oder der eigene Name.
   const [second, setSecond] = useState<string>()
+  // Crew ohne den eigenen Namen, solange von Hand geändert.
+  const [others, setOthers] = useState<string>()
   const [errors, setErrors] = useState<string[]>([])
 
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
@@ -80,14 +93,20 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const from = airports?.positions[toIcao(f.dep, airports)]
   const to = airports?.positions[toIcao(f.arr, airports)]
   const night = f.date && block && from && to ? nightMinutes(f.date, f.off, block, from, to) : null
+  const dark = f.date && block && from && to ? nightMovements(f.date, f.off, block, from, to) : null
+  const flown = pf ? 1 : 0
+  const movements: Movements = counted ?? (!airports && flight && flight.pf === pf ? movementsOf(flight) : {
+    takeoffsDay: dark?.takeoff ? 0 : flown, takeoffsNight: dark?.takeoff ? flown : 0,
+    landingsDay: dark?.landing ? 0 : flown, landingsNight: dark?.landing ? flown : 0,
+  })
 
   // Ausgeblendete Felder erscheinen trotzdem, wenn in diesem Eintrag etwas darin steht.
   const visible = (key: Optional, used = false) => used || !defaults.hidden?.includes(key)
 
-  const text = Object.fromEntries(durations.map(([key]) => [key, manual[key] ?? (
-    key === 'night' ? (night ? formatMinutes(night) : '')
-      : key === role && block ? formatMinutes(block) : ''
-  )])) as Record<Duration, string>
+  // Die Nachtzeit wird immer berechnet. Nur ohne bekannte Flugplätze lässt sie sich eintragen.
+  const own = Math.max(0, block - (role === 'copilot' ? toMinutes(picus) ?? 0 : 0))
+  const text = Object.fromEntries(durations.map(([key]) => [key, key === 'night' && night !== null ? formatMinutes(night)
+    : manual[key] ?? (key === role && own ? formatMinutes(own) : '')])) as Record<Duration, string>
 
   // Die Operation gehört zum Flugzeug. Nur wenn sie dort noch fehlt, fragt der Eintrag einmal danach.
   const [asked, setAsked] = useState<Operation | ''>('')
@@ -99,12 +118,20 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const ownName = defaults.ownName ?? ''
   const hasSecond = role === 'copilot' || role === 'dual'
   const secondName = second ?? secondPilot(f, ownName)
+  const shownCrew = others ?? otherCrew(f, ownName)
 
   function changeRole(next: Role | '') {
     const rest = { ...manual }
     for (const [key] of roles) delete rest[key]
     setManual(rest)
     setRole(next)
+    if (next !== 'copilot') setPicus('')
+  }
+
+  /** Die übrige Zeit bleibt Co-pilot, außer die Zeit ist auf mehrere Funktionen verteilt. */
+  function changePicus(value: string) {
+    setPicus(value)
+    if (!roles.some(([key]) => key !== 'copilot' && text[key])) setManual(({ copilot: _, ...rest }) => rest)
   }
 
   async function registrationDone() {
@@ -157,10 +184,15 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
         if (value === null) found.push(`${label}: please enter as hours:minutes, for example 1:30.`)
         minutes[key] = value ?? 0
       }
+      const picusMinutes = picus.trim() ? toMinutes(picus) : 0
+      if (picusMinutes === null) found.push('PICUS: please enter as hours:minutes, for example 1:30.')
+      minutes.copilot += picusMinutes ?? 0
+      // Der eigene Name ist im Feld ausgeblendet, bleibt aber gespeichert.
+      const ownLines = (f.crew ?? '').split('\n').filter(line => line.trim() && !otherCrew({ ...f, crew: line }, ownName))
       if (!operation) found.push('Operation is missing. It is asked only once per aircraft.')
-      entry = { ...f, ...minutes, operation: operation || f.operation, total: block, aircraftId, nightManual: manual.night !== undefined,
+      entry = { ...f, ...minutes, ...movements, pf, movementsManual: counted !== undefined, picus: picusMinutes ?? 0, operation: operation || f.operation, total: block, aircraftId, nightManual: night === null && minutes.night > 0,
         dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), picName: f.picName.trim(),
-        flightNumber: f.flightNumber.trim().toUpperCase(), crew: (f.crew ?? '').trim(), draft: undefined }
+        flightNumber: f.flightNumber.trim().toUpperCase(), crew: others === undefined ? (f.crew ?? '').trim() : [others.trim(), ...ownLines].filter(Boolean).join('\n'), draft: undefined }
       if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
     }
     found.push(...validate(entry))
@@ -204,14 +236,12 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
 
   const duration = (key: Duration, label: string) => (
     <div className="field" key={key}>
-      <label htmlFor={key}>{key === 'night' && manual.night === undefined ? 'Night (automatic)' : label}</label>
+      <label htmlFor={key}>{key === 'night' && night !== null ? 'Night (automatic)' : label}</label>
       <div className="row">
-        <input id={key} value={text[key]} placeholder="0:00" onChange={e => setManual({ ...manual, [key]: e.target.value })} />
-        {key !== 'night'
-          ? <button type="button" disabled={!block} aria-label={`${label}: use total time`}
-              onClick={() => setManual({ ...manual, [key]: formatMinutes(block) })}>Total</button>
-          : manual.night !== undefined &&
-            <button type="button" onClick={() => setManual({ ...manual, night: undefined })}>Automatic</button>}
+        <input id={key} value={text[key]} placeholder="0:00" readOnly={key === 'night' && night !== null}
+          onChange={e => setManual({ ...manual, [key]: e.target.value })} />
+        {key !== 'night' && <button type="button" disabled={!block} aria-label={`${label}: use total time`}
+              onClick={() => setManual({ ...manual, [key]: formatMinutes(block) })}>Total</button>}
       </div>
     </div>
   )
@@ -340,19 +370,34 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                 <Segments label="Function" value={role} onChange={changeRole} items={shownRoles} />
                 <div className="grid">
                   {usedRoles.map(([key, label]) => duration(key, label))}
+                  {(role === 'copilot' || picus) && <div className="field">
+                    <label htmlFor="picus">PICUS</label>
+                    <div className="row">
+                      <input id="picus" value={picus} placeholder="0:00" onChange={e => changePicus(e.target.value)} />
+                      <button type="button" disabled={!block} aria-label="PICUS: use total time"
+                        onClick={() => changePicus(formatMinutes(block))}>Total</button>
+                    </div>
+                  </div>}
                   {duration('night', 'Night')}
                   {visible('ifr', Boolean(text.ifr)) && duration('ifr', 'IFR')}
                 </div>
                 {block > 0 && airports && night === null &&
-                  <p className="hint">Night time not calculated: date or airport is missing or unknown.</p>}
+                  <p className="hint">Night time not calculated: date or airport is missing or unknown. Please enter it, and check day and night below.</p>}
                 {usedRoles.length < shownRoles.length &&
                   <button type="button" className="link" onClick={() => setSplit(true)}>Split time between functions</button>}
               </section>
 
               <section className="card">
-                <h2>Landings</h2>
-                <Stepper label="Day" value={f.landingsDay} onChange={landingsDay => set({ landingsDay })} />
-                <Stepper label="Night" value={f.landingsNight} onChange={landingsNight => set({ landingsNight })} />
+                <h2>Take-offs and landings</h2>
+                <Segments label="Pilot flying or monitoring" value={pf === undefined ? '' : pf ? 'pf' : 'pm'}
+                  onChange={value => { setPf(value === 'pf'); setCounted(undefined) }}
+                  items={[['pf', 'PF (flying)'], ['pm', 'PM (monitoring)']]} />
+                {([['takeoffsDay', 'Take-offs day'], ['takeoffsNight', 'Take-offs night'],
+                  ['landingsDay', 'Landings day'], ['landingsNight', 'Landings night']] as const).map(([key, label]) =>
+                  <Stepper key={key} label={label} value={movements[key] ?? 0} onChange={n => setCounted({ ...movements, [key]: n })} />)}
+                {counted && pf !== undefined
+                  ? <button type="button" className="link" onClick={() => setCounted(undefined)}>Count automatically</button>
+                  : <p className="hint">{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun at off-block and on-block.'}</p>}
               </section>
 
               <section className="card">
@@ -363,8 +408,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                 {hasSecond && <Field label={role === 'dual' ? 'Name of student pilot' : 'Name of co-pilot'}>
                   <input value={secondName} onChange={e => setSecond(e.target.value)} />
                 </Field>}
-                {visible('crew', Boolean(f.crew)) && <Field label="Crew (one person per line)">
-                  <textarea rows={4} value={f.crew ?? ''} onChange={e => set({ crew: e.target.value })} />
+                {visible('crew', Boolean(shownCrew)) && <Field label="Crew (one person per line)">
+                  <textarea rows={4} value={shownCrew} onChange={e => setOthers(e.target.value)} />
                 </Field>}
               </section>
             </>}

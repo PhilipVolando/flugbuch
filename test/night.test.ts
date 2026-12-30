@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { alongRoute, nightMinutes, sunElevation, type Position } from '../src/night'
+import { alongRoute, nightMinutes, nightMovements, sunElevation, type Position } from '../src/night'
 
 // Vergleichswerte aus der Python-Bibliothek astral, ohne Refraktion.
 const reference: [string, number, number, number][] = [
@@ -35,4 +35,10 @@ test('Tagflug, Nachtflug und gemischter Flug', () => {
   const mixed = nightMinutes('2026-02-01', '20:00', 450, far, fra)
   expect(mixed).toBeGreaterThan(300)
   expect(mixed).toBeLessThan(450)
+})
+
+test('Start und Landung: Tag oder Nacht am jeweiligen Ort', () => {
+  expect(nightMovements('2026-06-21', '12:00', 60, [50, 8], [50, 8])).toEqual({ takeoff: false, landing: false })
+  expect(nightMovements('2026-12-21', '12:00', 600, [50, 8], [50, 8])).toEqual({ takeoff: false, landing: true })
+  expect(nightMovements('2026-12-21', '02:00', 600, [50, 8], [50, 8])).toEqual({ takeoff: true, landing: false })
 })

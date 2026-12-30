@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { flightTimeLimits } from '../src/limits'
-import { emptyFlight, looksLikeFstd, properName, secondPilot, withSecondPilot, type Flight } from '../src/model'
+import { emptyFlight, looksLikeFstd, otherCrew, properName, secondPilot, withSecondPilot, type Flight } from '../src/model'
 import { toIcao } from '../src/night'
 import { colleagues, groupBy } from '../src/stats'
 
@@ -66,4 +66,10 @@ test('Zweiter Pilot: aus der Crew, sonst der eigene Name', () => {
   const dual = { ...f, operation: 'SP_SE' as const, crew: 'Erika Muster\nMax Beispiel' }
   expect(withSecondPilot(dual, secondPilot(dual, own), own)).toBe(dual.crew)
   expect(secondPilot({ ...f, picName: own }, own)).toBe('')
+})
+
+test('Eigener Name fehlt in der angezeigten Crew', () => {
+  const f = flight('2026-03-01', 60, { crew: 'CP Erika Muster\nFO Max Beispiel\nPU Tom Probe' })
+  expect(otherCrew(f, 'max beispiel')).toBe('CP Erika Muster\nPU Tom Probe')
+  expect(otherCrew(f, '')).toBe(f.crew)
 })

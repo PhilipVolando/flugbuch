@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { db, deleteFlight, saveAircraft, saveFlight } from '../src/db'
 import { icaoType, previewImport, saveImport } from '../src/importLogbook'
 import { emptyFlight, validate } from '../src/model'
+import { recalculateNight } from '../src/nightTime'
 
 // Aufbau wie beim Export von PilotLog, alle Flüge, Kennungen und Personen erfunden.
 const airports = { zones: [], positions: { XAAA: [50, 8], XBBB: [40, 3], XCCC: [51, 9] }, iata: { AAA: 'XAAA', BBB: 'XBBB' } }
@@ -13,7 +14,7 @@ const flight = (guid: string, meta: object) => record('flight', guid, {
   DepTimeUTC: 480, ArrTimeUTC: 600, DepTimeSCHED: 475, ArrTimeSCHED: 595, AircraftCode: 'PLANE-1',
   P1Code: 'P-1', P2Code: uuid(1), P3Code: uuid(0), P4Code: uuid(0),
   minTOTAL: 120, minCOP: 120, minPIC: 0, minPICUS: 0, minDUAL: 0, minINSTR: 0, minIFR: 110, minNIGHT: 15, minSFR: 0,
-  LdgDay: 1, LdgNight: 0, Remarks: '', Training: '', ...meta,
+  PF: true, ToDay: 1, ToNight: 0, LdgDay: 1, LdgNight: 0, Remarks: '', Training: '', ...meta,
 })
 const pilotLog = (...flights: object[]) => [
   record('Aircraft', 'a1', { AircraftCode: 'plane-1', Reference: 'D-ATST', Make: 'Airbus', Model: 'A330', SubModel: '900', DeviceCode: 1, Category: 2, Power: 6 }),
@@ -55,11 +56,12 @@ test('PilotLog: Flug, PICUS als Co-pilot mit Vermerk, Simulator, ZIP', async () 
   expect(p.flights).toHaveLength(3)
   expect(p.flights[0]).toMatchObject({
     id: 'pilotlog-f-1', date: '2025-03-05', dep: 'XAAA', arr: 'XBBB', off: '08:00', on: '10:00', aircraftId: 'DATST',
-    scheduled: { off: '07:55', on: '09:55' }, operation: 'MP', total: 120, copilot: 120, night: 15, nightManual: true, ifr: 110,
+    scheduled: { off: '07:55', on: '09:55' }, operation: 'MP', total: 120, copilot: 120, night: 0, nightManual: false, ifr: 110,
+    pf: true, takeoffsDay: 1, takeoffsNight: 0, movementsManual: true,
     picName: 'Erika Muster', crew: 'CP Erika Muster\nFO Self', landingsDay: 1,
   })
   expect(validate(p.flights[0])).toEqual([])
-  expect(p.flights[1]).toMatchObject({ dep: 'XAAA', arr: 'XBBB', pic: 0, copilot: 120, remarks: 'PICUS' })
+  expect(p.flights[1]).toMatchObject({ dep: 'XAAA', arr: 'XBBB', pic: 0, copilot: 120, picus: 120, remarks: 'PICUS' })
   expect(p.flights[2]).toMatchObject({ kind: 'fstd', total: 240, aircraftId: 'DE1A999' })
   expect(p.skipped).toEqual(['2025-03-08 08:00 XAAA–XBBB: No flight time.'])
   expect(p.aircraft.map(a => [a.registration, a.icaoType, a.fstd])).toEqual([['D-ATST', 'A339', false], ['DE-1A-999', 'A320', true]])
@@ -82,6 +84,17 @@ test('Vorhandene Einträge bleiben unverändert und werden nicht doppelt angeleg
   // Auch nach Änderung oder Löschung kommt ein importierter Flug nicht zurück.
   await deleteFlight('pilotlog-f-3')
   expect((await previewImport(file)).flights).toEqual([])
+})
+
+test('Fehlende Starts werden ergänzt, sonst ändert sich nichts', async () => {
+  const file = json(flight('F-1', { ToDay: 0, ToNight: 1 }))
+  const { takeoffsDay: _, takeoffsNight: __, pf: ___, movementsManual: ____, ...old } = (await previewImport(file)).flights[0]
+  await saveFlight({ ...old, remarks: 'eigene Notiz', landingsDay: 3 })
+  const p = await previewImport(file)
+  expect([p.flights.length, p.additions.length]).toEqual([0, 1])
+  await saveImport(p)
+  expect(await db.flights.get(old.id)).toMatchObject({ remarks: 'eigene Notiz', landingsDay: 3, pf: true, takeoffsDay: 0, takeoffsNight: 1 })
+  expect((await previewImport(file)).additions).toEqual([])
 })
 
 const header = ['Date', 'From', 'To', 'Off-block', 'On-block', 'Registration', 'Type', 'Total', 'Co-pilot', 'Night', 'Name of PIC', 'Remarks']
@@ -121,4 +134,14 @@ test('Excel mit Datum und Uhrzeit als Zahl', async () => {
 test('Flugzeugtyp als ICAO-Code', () => {
   const types = [['A330', '900'], ['A330', ''], ['A320', '214'], ['A320', '271N'], ['A321', '211'], ['PA28', 'CADET'], ['A339', ''], ['', '']]
   expect(types.map(([model, variant]) => icaoType(model, variant))).toEqual(['A339', '', 'A320', 'A20N', 'A321', 'P28A', 'A339', ''])
+})
+
+test('Übernommene Nachtzeiten werden genau einmal neu berechnet', async () => {
+  const f = { ...emptyFlight(), date: '2025-12-21', dep: 'XAAA', arr: 'XAAA', off: '20:00', on: '22:00', total: 120, night: 5, nightManual: true }
+  await saveFlight(f)
+  await saveFlight({ ...f, id: 'unbekannt', arr: 'ZZZZ' })
+  expect(await recalculateNight()).toBe(1)
+  expect((await db.flights.get(f.id))?.night).toBe(120)
+  expect((await db.flights.get('unbekannt'))?.night).toBe(5)
+  expect(await recalculateNight()).toBe(0)
 })

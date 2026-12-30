@@ -30,7 +30,9 @@ export function ImportLogbook() {
     if (!preview) return
     setBusy(true)
     try {
-      setMessage(`Entries imported: ${await saveImport(preview)}.`)
+      const count = await saveImport(preview)
+      setMessage([count || !preview.additions.length ? `Entries imported: ${count}.` : '',
+        preview.additions.length ? `Take-offs added to ${preview.additions.length} flights.` : ''].filter(Boolean).join(' '))
       setPreview(null)
       syncSoon()
     } catch {
@@ -58,12 +60,16 @@ export function ImportLogbook() {
         {preview.flights.length > 0 && <p>
           {showDate(dates[0])} to {showDate(dates.at(-1)!)}. Total {formatMinutes(sum.total)}, PIC {formatMinutes(sum.pic)},
           co-pilot {formatMinutes(sum.copilot)}, PICUS {formatMinutes(sum.picus)}, dual {formatMinutes(sum.dual)}, night {formatMinutes(sum.night)},
-          IFR {formatMinutes(sum.ifr)}, simulator {formatMinutes(sum.fstd)}, landings {sum.landings}.
+          IFR {formatMinutes(sum.ifr)}, simulator {formatMinutes(sum.fstd)}, take-offs {sum.takeoffs}, landings {sum.landings}.
+        </p>}
+        {preview.additions.length > 0 && <p>
+          Take-offs and PF/PM are missing in {preview.additions.length} flights already in your logbook. They are added from this file, everything else stays as it is.
         </p>}
         <Notes title="Not imported" lines={preview.skipped} />
         <Notes title="Please check" lines={preview.warnings} />
-        {preview.flights.length > 0 &&
-          <button className="primary wide" disabled={busy} onClick={save}>Import {preview.flights.length} entries</button>}
+        {preview.flights.length + preview.additions.length > 0 && <button className="primary wide" disabled={busy} onClick={save}>
+          {preview.flights.length > 0 ? `Import ${preview.flights.length} entries` : `Add take-offs to ${preview.additions.length} flights`}
+        </button>}
         <button className="wide" disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
       </section>}
       {message && <p role="status">{message}</p>}

@@ -121,7 +121,7 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew, onRetur
     ...[...roles, ['ifr', 'IFR'] as const].filter(([key]) => !hidden.includes(key))
       .map(([key, label]) => [label, formatMinutes(t[key])]),
     ...(t.picus ? [['PICUS', formatMinutes(t.picus)]] : []),
-    ['Night', formatMinutes(t.night)], ['Simulator', formatMinutes(t.fstd)], ['Landings', String(t.landings)],
+    ['Night', formatMinutes(t.night)], ['Simulator', formatMinutes(t.fstd)], ['Take-offs', String(t.takeoffs)], ['Landings', String(t.landings)],
   ]
   return (
     <>

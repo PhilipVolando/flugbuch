@@ -1,4 +1,4 @@
-import { formatMinutes, isPicus, variantName, type Aircraft, type Flight, type Signature } from './model'
+import { formatMinutes, picusTime, variantName, type Aircraft, type Flight, type Signature } from './model'
 import { Pdf, wrap } from './pdf'
 
 /*
@@ -57,7 +57,7 @@ export function logbookRows(entries: Flight[], aircraft: Aircraft[], ownName = '
     .map(f => {
       const plane = planes.get(f.aircraftId)
       if (f.kind === 'fstd') return { fstd: f, plane, pic: '', sums: { fstd: f.total } }
-      const picus = isPicus(f) ? f.copilot : 0
+      const picus = picusTime(f)
       const { total, landingsDay, landingsNight, night, ifr, pic, dual, instructor } = f
       return {
         flight: f, plane,

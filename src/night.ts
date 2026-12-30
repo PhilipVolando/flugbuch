@@ -51,6 +51,12 @@ export function nightMinutes(date: string, off: string, total: number, from: Pos
   return night
 }
 
+/** Ob Start und Landung in der Nacht liegen, nach derselben Definition. Näherung: Off-Block und On-Block. */
+export function nightMovements(date: string, off: string, total: number, from: Position, to: Position) {
+  const start = Date.parse(`${date}T${off}:00Z`)
+  return { takeoff: sunElevation(start, from) < -6, landing: sunElevation(start + total * 60_000, to) < -6 }
+}
+
 export interface Airports {
   zones: string[]
   positions: Record<string, Position>

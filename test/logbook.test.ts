@@ -96,3 +96,9 @@ test('Operation kommt vom Flugzeug, vom letzten Flug oder vom gleichen Typ', () 
   expect([of('A', 'A339'), of('B', 'C172'), of('X', 'A339'), of('Y', 'C172'), of('C', 'PA44'), of('Z', '')])
     .toEqual(['MP', 'SP_SE', 'MP', 'SP_SE', undefined, undefined])
 })
+
+test('PICUS als Teil der Co-pilot-Zeit', () => {
+  const f = { ...flight, pic: 0, copilot: 200, picus: 80, remarks: '' }
+  expect(totals([f])).toMatchObject({ picus: 80, copilot: 120 })
+  expect(totals([{ ...f, picus: 0, remarks: 'PICUS' }])).toMatchObject({ picus: 0, copilot: 200 })
+})

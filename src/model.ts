@@ -29,19 +29,24 @@ export interface Flight extends Synced {
   total: number
   picName: string
   crew: string // eine Person je Zeile
+  pf?: boolean // selbst geflogen (PF) oder überwacht (PM); fehlt bei älteren Einträgen
+  takeoffsDay?: number
+  takeoffsNight?: number
+  movementsManual?: boolean // Starts und Landungen von Hand gezählt, sonst aus PF/PM und Sonnenstand
   landingsDay: number
   landingsNight: number
   night: number
   ifr: number
   pic: number
-  copilot: number
+  copilot: number // einschließlich PICUS
+  picus?: number // Teil der Co-pilot-Zeit, der als PICUS zählt
   dual: number
   instructor: number
   remarks: string
   report?: string // Dienstbeginn (Check-in), HH:MM UTC
   dutyType?: DutyType // nur bei kind 'duty'; off und on sind dort Beginn und Ende
   scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
-  nightManual?: boolean // Nachtzeit von Hand geändert, sonst berechnet
+  nightManual?: boolean // Nachtzeit nicht berechnet, sondern aus einem Import oder von Hand
   /** Gesetzt, solange ein importierter Flug noch nicht bestätigt ist. Zählt nicht zur Flugzeit. */
   draft?: {
     registration: string
@@ -186,6 +191,12 @@ export function secondPilot(f: Flight, ownName: string) {
   return crewMembers(f)[secondLine(f, own)]?.name ?? (f.picName.trim().toLowerCase() === own.toLowerCase() ? '' : own)
 }
 
+/** Crew ohne die Zeilen mit dem eigenen Namen. */
+export const otherCrew = (f: Flight, ownName: string) => (f.crew ?? '').split('\n').filter(line => {
+  const own = ownName.trim().toLowerCase()
+  return !own || line.trim().replace(/^[A-Z]{2,3} /, '').toLowerCase() !== own
+}).join('\n')
+
 /** Trägt den zweiten Piloten in die Crew ein. Er wird nur dort gespeichert. */
 export function withSecondPilot(f: Flight, name: string, ownName: string): string {
   const members = crewMembers(f)
@@ -252,19 +263,20 @@ export function validate(f: Flight): string[] {
   return errors
 }
 
-/** PICUS steht als Co-pilot-Zeit im Flug, mit Vermerk „PICUS“ in den Bemerkungen. Summen weisen beides getrennt aus. */
-export const isPicus = (f: Flight) => /\bpicus\b/i.test(f.remarks)
+/** PICUS ist Teil der Co-pilot-Zeit, Summen weisen beides getrennt aus. Ältere Einträge tragen nur den Vermerk „PICUS“. */
+export const picusTime = (f: Flight) => f.picus ?? (/\bpicus\b/i.test(f.remarks) ? f.copilot : 0)
 
 export function totals(flights: Flight[]) {
   const sum = (key: 'total' | 'night' | 'ifr' | 'pic' | 'copilot' | 'dual' | 'instructor', list: Flight[]) =>
     list.reduce((n, f) => n + f[key], 0)
   const real = flights.filter(f => f.kind === 'flight' && !f.draft)
   return {
-    total: sum('total', real), pic: sum('pic', real), copilot: sum('copilot', real.filter(f => !isPicus(f))),
+    total: sum('total', real), pic: sum('pic', real), copilot: real.reduce((n, f) => n + f.copilot - picusTime(f), 0),
     dual: sum('dual', real), instructor: sum('instructor', real),
-    picus: sum('copilot', real.filter(isPicus)),
+    picus: real.reduce((n, f) => n + picusTime(f), 0),
     night: sum('night', real), ifr: sum('ifr', real),
     fstd: sum('total', flights.filter(f => f.kind === 'fstd')),
+    takeoffs: real.reduce((n, f) => n + (f.takeoffsDay ?? 0) + (f.takeoffsNight ?? 0), 0),
     landings: real.reduce((n, f) => n + f.landingsDay + f.landingsNight, 0),
   }
 }

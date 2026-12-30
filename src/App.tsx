@@ -8,7 +8,8 @@ import { FlightList } from './FlightList'
 import { LimitsView } from './LimitsView'
 import { MoreView, type Page } from './MoreView'
 import { StatsView } from './StatsView'
-import { startSync } from './sync'
+import { recalculateNight } from './nightTime'
+import { startSync, syncSoon } from './sync'
 import { noDefaults, returnFlight, type Flight } from './model'
 import { Icon } from './ui'
 
@@ -35,6 +36,7 @@ export function App() {
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
   useEffect(startSync, [])
+  useEffect(() => { recalculateNight().then(n => { if (n) syncSoon() }, () => {}) }, [])
   // Nach dem Schließen eines Eintrags geht es an derselben Stelle der Liste weiter.
   useLayoutEffect(() => { window.scrollTo(0, editing ? 0 : scroll.current) }, [editing])
 
