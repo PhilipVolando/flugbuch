@@ -29,9 +29,9 @@ const utc = (value = '') => {
   return m && { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` }
 }
 
-/** Erkennt Standby an der Dienstplanabkürzung. Muster geschätzt; alles andere gilt als Bodendienst und ist änderbar. */
+/** Erkennt Standby an der Dienstplanabkürzung. RES10, STBHO, STBKO und ähnliche; alles andere gilt als Bodendienst und ist änderbar. */
 export function dutyTypeOf(code: string): DutyType {
-  if (!/SBY|STBY|STANDBY|^SB\d?$|^RES/i.test(code)) return 'ground'
+  if (!/SBY|STANDBY|^STB|^SB\d*$|^RES(?!T)/i.test(code)) return 'ground'
   return /AIRPORT|^(A|AP|APT)[_ -]?(SBY|STBY)/i.test(code) ? 'airport' : 'standby'
 }
 

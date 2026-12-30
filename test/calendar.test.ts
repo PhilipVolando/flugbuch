@@ -58,7 +58,8 @@ test('Standby und Training mit Uhrzeit werden Dienste, ganze Tage nicht', () => 
   expect(duties.map(d => [d.kind, d.dutyType, d.date, d.off, d.on])).toEqual([
     ['duty', 'standby', '2099-03-02', '05:00', '13:00'], ['duty', 'ground', '2099-03-04', '07:00', '12:00'],
   ])
-  expect(['SBY_1', 'HSBY', 'ASBY', 'RES', 'ORT'].map(dutyTypeOf)).toEqual(['standby', 'standby', 'airport', 'standby', 'ground'])
+  expect(['SBY_1', 'HSBY', 'ASBY', 'RES', 'ORT', 'RES10', 'RES12', 'STBHO', 'STBKO', 'REST'].map(dutyTypeOf))
+    .toEqual(['standby', 'standby', 'airport', 'standby', 'ground', 'standby', 'standby', 'standby', 'standby', 'ground'])
 })
 
 test('Umgeplante Dienste verschwinden und können zurückkommen', async () => {
