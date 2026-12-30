@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { flightTimeLimits } from '../src/limits'
-import { emptyFlight, looksLikeFstd, properName, type Flight } from '../src/model'
+import { emptyFlight, looksLikeFstd, properName, secondPilot, withSecondPilot, type Flight } from '../src/model'
 import { toIcao } from '../src/night'
 import { colleagues, groupBy } from '../src/stats'
 
@@ -52,4 +52,18 @@ test('Crew zählt nur bestätigte Flüge, ohne eigenen Namen', () => {
 test('Gruppen summieren je Schlüssel einmal', () => {
   expect(groupBy([flight('2026-01-01', 60, { arr: 'XAAA' })], f => [f.dep, f.arr]))
     .toEqual([{ name: 'XAAA', count: 1, minutes: 60 }])
+})
+
+test('Zweiter Pilot: aus der Crew, sonst der eigene Name', () => {
+  const own = 'Max Beispiel'
+  const f = flight('2026-03-01', 60, { operation: 'MP', picName: 'Erika Muster' })
+  expect(secondPilot(f, own)).toBe(own)
+  expect(withSecondPilot(f, own, own)).toBe('CP Erika Muster\nFO Max Beispiel')
+  const crew = { ...f, crew: 'CP Erika Muster\nFO Anna Test\nPU Tom Probe' }
+  expect(secondPilot(crew, own)).toBe('Anna Test')
+  expect(withSecondPilot(crew, 'Max Beispiel ', own)).toBe('CP Erika Muster\nFO Max Beispiel\nPU Tom Probe')
+  expect(withSecondPilot(crew, '', own)).toBe('CP Erika Muster\nPU Tom Probe')
+  const dual = { ...f, operation: 'SP_SE' as const, crew: 'Erika Muster\nMax Beispiel' }
+  expect(withSecondPilot(dual, secondPilot(dual, own), own)).toBe(dual.crew)
+  expect(secondPilot({ ...f, picName: own }, own)).toBe('')
 })

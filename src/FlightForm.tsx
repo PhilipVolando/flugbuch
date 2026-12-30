@@ -6,7 +6,8 @@ import { syncSoon } from './sync'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, roles, toMinutes, validate,
+  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, roles, secondPilot, toMinutes,
+  validate, withSecondPilot,
   type Aircraft, type Defaults, type DutyType, type Flight, type Operation, type Optional, type Role,
 } from './model'
 
@@ -63,6 +64,8 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
   const [airports, setAirports] = useState<Airports>()
   const [fstdTime, setFstdTime] = useState(flight?.kind === 'fstd' ? formatMinutes(flight.total) : '')
   const [split, setSplit] = useState(false) // Zeit auf mehrere Funktionen verteilen
+  // Zweiter Pilot, solange von Hand geändert. Sonst aus der Crew oder der eigene Name.
+  const [second, setSecond] = useState<string>()
   const [errors, setErrors] = useState<string[]>([])
 
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
@@ -82,6 +85,10 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
     key === 'night' ? (night ? formatMinutes(night) : '')
       : key === role && block ? formatMinutes(block) : ''
   )])) as Record<Duration, string>
+
+  const ownName = defaults.ownName ?? ''
+  const hasSecond = role === 'copilot' || role === 'dual'
+  const secondName = second ?? secondPilot(f, ownName)
 
   function changeRole(next: Role | '') {
     const rest = { ...manual }
@@ -144,6 +151,7 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
       entry = { ...f, ...minutes, total: block, aircraftId, nightManual: manual.night !== undefined,
         dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), picName: f.picName.trim(),
         flightNumber: f.flightNumber.trim().toUpperCase(), crew: (f.crew ?? '').trim(), draft: undefined }
+      if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
     }
     found.push(...validate(entry))
     if (entry.kind !== 'duty' && !plane.icaoType.trim()) found.push('Type is missing.')
@@ -339,6 +347,9 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
                 <Field label="Name of PIC">
                   <input value={f.picName} onChange={e => set({ picName: e.target.value })} />
                 </Field>
+                {hasSecond && <Field label={role === 'dual' ? 'Name of student pilot' : 'Name of co-pilot'}>
+                  <input value={secondName} onChange={e => setSecond(e.target.value)} />
+                </Field>}
                 {visible('crew', Boolean(f.crew)) && <Field label="Crew (one person per line)">
                   <textarea rows={4} value={f.crew ?? ''} onChange={e => set({ crew: e.target.value })} />
                 </Field>}

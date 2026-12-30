@@ -147,6 +147,33 @@ export function crewMembers(f: Flight) {
   return members.length || !f.picName ? members : [{ position: 'PIC', name: f.picName }]
 }
 
+/** Zeile des zweiten Piloten in der Crew: Position FO, sonst die mit dem eigenen Namen. */
+function secondLine(f: Flight, ownName: string) {
+  const members = crewMembers(f)
+  const officer = members.findIndex(m => m.position === 'FO')
+  const own = ownName.trim().toLowerCase()
+  return officer >= 0 ? officer : members.findIndex(m => own && m.name.toLowerCase() === own && m.name !== f.picName)
+}
+
+/** Name des zweiten Piloten. Steht keiner in der Crew, gilt der eigene Name, außer man ist selbst der PIC. */
+export function secondPilot(f: Flight, ownName: string) {
+  const own = ownName.trim()
+  return crewMembers(f)[secondLine(f, own)]?.name ?? (f.picName.trim().toLowerCase() === own.toLowerCase() ? '' : own)
+}
+
+/** Trägt den zweiten Piloten in die Crew ein. Er wird nur dort gespeichert. */
+export function withSecondPilot(f: Flight, name: string, ownName: string): string {
+  const members = crewMembers(f)
+  const lines = members.map(m => [m.position === 'PIC' ? (f.operation === 'MP' ? 'CP' : '') : m.position, m.name].filter(Boolean).join(' '))
+  const at = secondLine(f, ownName)
+  const clean = name.trim()
+  const position = at >= 0 ? members[at].position : f.operation === 'MP' ? 'FO' : ''
+  const line = clean && [position, clean].filter(Boolean).join(' ')
+  if (at >= 0) lines.splice(at, 1, ...(line ? [line] : []))
+  else if (line) lines.splice(1, 0, line)
+  return lines.join('\n')
+}
+
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** „2026-03-05“ wird zu „05 Mar 2026“, „2026-03“ zu „Mar 2026“. */
