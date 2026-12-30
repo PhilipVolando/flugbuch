@@ -35,6 +35,11 @@ test('Simulatorzeit zählt nicht zur Flugzeit', () => {
   expect([t.total, t.fstd, t.landings]).toEqual([450, 240, 1])
 })
 
+test('PICUS zählt nur Co-pilot-Zeit mit Vermerk', () => {
+  const picus = { ...flight, id: 'b', pic: 0, copilot: 200, remarks: 'PICUS\nLine check' }
+  expect(totals([flight, picus]).picus).toBe(200)
+})
+
 test('Sicherung wiederherstellen; der neuere Stand gewinnt', async () => {
   await saveFlight(flight)
   const backup = parseBackup(JSON.stringify(await createBackup()))
