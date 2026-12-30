@@ -8,7 +8,7 @@ import { LimitsView } from './LimitsView'
 import { MoreView } from './MoreView'
 import { StatsView } from './StatsView'
 import { startSync } from './sync'
-import { noDefaults, type Flight } from './model'
+import { noDefaults, returnFlight, type Flight } from './model'
 import { Icon } from './ui'
 
 type Tab = 'flights' | 'limits' | 'stats' | 'crew' | 'more'
@@ -20,6 +20,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('flights')
   const [visit, setVisit] = useState(0) // erneutes Antippen eines Reiters führt zu dessen Anfang
   const [editing, setEditing] = useState<Flight | 'new' | 'duty' | null>(null)
+  const [template, setTemplate] = useState<Flight>() // Vorlage für einen Rückflug
   const scroll = useRef(0)
   const flights = useLiveQuery(async () =>
     (await db.flights.toArray())
@@ -39,7 +40,8 @@ export function App() {
   // Standby und andere Dienste stehen nur unter Limits, nicht im Logbuch.
   const logbook = flights.filter(f => f.kind !== 'duty')
 
-  function open(entry: Flight | 'new' | 'duty') {
+  function open(entry: Flight | 'new' | 'duty', from?: Flight) {
+    setTemplate(from)
     scroll.current = window.scrollY
     setEditing(entry)
   }
@@ -55,6 +57,7 @@ export function App() {
       {editing && (
         <FlightForm
           flight={typeof editing === 'string' ? null : editing}
+          template={template}
           duty={editing === 'duty'}
           aircraft={aircraft}
           defaults={defaults}
@@ -64,7 +67,8 @@ export function App() {
       <div className="app" hidden={Boolean(editing)}>
         <main key={visit}>
           {tab === 'flights' &&
-            <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('new')} />}
+            <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open}
+              onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
           {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}

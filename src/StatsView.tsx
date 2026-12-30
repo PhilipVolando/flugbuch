@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { formatMinutes, showDate, totals, type Aircraft, type Flight } from './model'
 import { confirmed, groupBy, typeOf, type Group } from './stats'
+import { MapView } from './MapView'
 import { Segments } from './ui'
 
 function Table({ title, head, rows }: { title: string; head: string; rows: Group[] }) {
@@ -20,11 +21,11 @@ function Table({ title, head, rows }: { title: string; head: string; rows: Group
 
 export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: Aircraft[] }) {
   const [year, setYear] = useState('')
-  const [view, setView] = useState<'summary' | 'aircraft' | 'routes'>('summary')
+  const [view, setView] = useState<'summary' | 'map' | 'aircraft' | 'routes'>('summary')
   const planes = new Map(aircraft.map(a => [a.id, a]))
   const years = [...new Set(flights.filter(f => !f.draft).map(f => f.date.slice(0, 4)))]
-  const chosen = flights.filter(f => !f.draft && f.date.startsWith(year))
-  const real = confirmed(chosen)
+  const chosen = useMemo(() => flights.filter(f => !f.draft && f.date.startsWith(year)), [flights, year])
+  const real = useMemo(() => confirmed(chosen), [chosen])
   const t = totals(chosen)
   const longest = real.reduce<Flight | undefined>((a, f) => (!a || f.total > a.total ? f : a), undefined)
   const byDate = (rows: Group[]) => rows.sort((a, b) => b.name.localeCompare(a.name))
@@ -48,7 +49,7 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
         </select>
       </header>
       <Segments label="View" value={view} onChange={setView}
-        items={[['summary', 'Summary'], ['aircraft', 'Aircraft'], ['routes', 'Routes']]} />
+        items={[['summary', 'Summary'], ['map', 'Map'], ['aircraft', 'Aircraft'], ['routes', 'Routes']]} />
       {chosen.length === 0 && <p className="hint">No confirmed flights yet.</p>}
       {view === 'summary' && <>
         <dl className="tiles">
@@ -60,6 +61,7 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
               rows={byDate(groupBy(real, f => [f.date.slice(0, 7)])).map(r => ({ ...r, name: showDate(r.name) }))} />
           : <Table title="By year" head="Year" rows={byDate(groupBy(real, f => [f.date.slice(0, 4)]))} />}
       </>}
+      {view === 'map' && <MapView flights={real} />}
       {view === 'aircraft' && <>
         <Table title="By aircraft type" head="Type" rows={groupBy(real, f => [typeOf(f, planes)])} />
         <Table title="By registration" head="Registration"

@@ -1,8 +1,5 @@
-import { useState, type ChangeEvent } from 'react'
-import { importCalendar } from './calendar'
-import { syncSoon } from './sync'
-import { blockTime, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
-import { Segments } from './ui'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { blockTime, endOf, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
 
 const weekday = (date: string) =>
   new Date(`${date}T00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
@@ -18,11 +15,38 @@ function byMonth(flights: Flight[]) {
   return months
 }
 
-/** Eine Zeile im Flugbuch: Tag, Strecke mit Zeiten, Flugzeug und Dauer. */
-function Row({ flight: f, plane, onOpen }: { flight: Flight; plane: string; onOpen: (f: Flight) => void }) {
+type Status = 'done' | 'missing' | 'upcoming'
+
+/** Eine Zeile im Flugbuch: Tag, Strecke mit Zeiten, Flugzeug und Dauer. Langes Drücken oder Rechtsklick öffnet das Menü. */
+function Row({ flight: f, status, plane, onOpen, onMenu }: {
+  flight: Flight
+  status: Status
+  plane: string
+  onOpen: (f: Flight) => void
+  onMenu: (f: Flight) => void
+}) {
+  const press = useRef({ timer: 0, x: 0, y: 0, held: false })
+  const cancel = () => clearTimeout(press.current.timer)
+  useEffect(() => cancel, [])
+  const menu = () => {
+    cancel()
+    if (press.current.held || f.kind !== 'flight') return
+    press.current.held = true // das Loslassen danach öffnet den Eintrag nicht
+    onMenu(f)
+  }
+  const start = (e: PointerEvent) => {
+    cancel()
+    press.current = { x: e.clientX, y: e.clientY, held: false, timer: e.button === 0 ? window.setTimeout(menu, 500) : 0 }
+  }
+  const time = formatMinutes(f.draft ? blockTime(f.off, f.on) ?? 0 : f.total)
+  const state = { done: 'completed', missing: 'times missing', upcoming: 'upcoming' }[status]
   return (
-    <li>
-      <button onClick={() => onOpen(f)} aria-label={`${showDate(f.date)}, ${f.kind === 'flight' ? `${f.dep} to ${f.arr}` : 'Simulator'}, ${formatMinutes(f.draft ? blockTime(f.off, f.on) ?? 0 : f.total)}`}>
+    <li className={status}>
+      <button aria-label={`${showDate(f.date)}, ${f.kind === 'flight' ? `${f.dep} to ${f.arr}` : 'Simulator'}, ${time}, ${state}`}
+        onClick={() => { if (!press.current.held) onOpen(f); press.current.held = false }}
+        onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
+        onPointerMove={e => { if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel() }}
+        onContextMenu={e => { if (f.kind === 'flight') { e.preventDefault(); menu() } }}>
         <span className="day"><b>{f.date.slice(8)}</b><small>{weekday(f.date)}</small></span>
         <span className="grow">
           {f.kind === 'flight'
@@ -34,49 +58,62 @@ function Row({ flight: f, plane, onOpen }: { flight: Flight; plane: string; onOp
             : <strong>Simulator</strong>}
           <small className="plane">{[f.flightNumber, plane].filter(Boolean).join(' · ')}</small>
         </span>
-        <span className="time">{formatMinutes(f.draft ? blockTime(f.off, f.on) ?? 0 : f.total)}</span>
+        {status === 'missing' ? <span className="tag">Add times</span> : <span className="time">{time}</span>}
       </button>
     </li>
   )
 }
 
-export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
+function Menu({ flight: f, onClose, onOpen, onReturn }: {
+  flight: Flight
+  onClose: () => void
+  onOpen: (f: Flight) => void
+  onReturn: (f: Flight) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return (
+    <dialog ref={dialog} className="sheet" aria-labelledby="menu-title" onClose={onClose}
+      onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div>
+        <h2 id="menu-title">{f.dep} – {f.arr}, {showDate(f.date)}</h2>
+        <button className="primary wide" onClick={() => { onClose(); onReturn(f) }}>Add return flight {f.arr} – {f.dep}</button>
+        <button className="wide" onClick={() => { onClose(); onOpen(f) }}>Edit</button>
+        <button className="wide" onClick={onClose}>Cancel</button>
+      </div>
+    </dialog>
+  )
+}
+
+const preview = 3 // so viele bevorstehende Flüge stehen ausgeklappt da
+
+export function FlightList({ flights, aircraft, defaults, onOpen, onNew, onReturn }: {
   flights: Flight[]
   aircraft: Aircraft[]
   defaults: Defaults
   onOpen: (f: Flight) => void
   onNew: () => void
+  onReturn: (f: Flight) => void
 }) {
-  const [view, setView] = useState<'logbook' | 'planned'>('logbook')
-  const [message, setMessage] = useState('')
+  const [all, setAll] = useState(false)
+  const [menu, setMenu] = useState<Flight | null>(null)
   const byId = new Map(aircraft.map(a => [a.id, a]))
   const entries = flights.filter(f => !f.draft)
   const drafts = flights.filter(f => f.draft).reverse()
-  const now = new Date().toISOString().slice(0, 16).replace('T', '')
-  const due = drafts.filter(f => f.date + f.off <= now)
-  const upcoming = drafts.filter(f => f.date + f.off > now)
-  const months = byMonth(entries)
-
-  async function importFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const { found, saved } = await importCalendar(await file.text())
-      syncSoon()
-      setMessage(`Flights and duties in calendar: ${found}. New or changed: ${saved}.`)
-    } catch (err) {
-      setMessage((err as Error).message)
-    }
-  }
+  const now = new Date().toISOString().slice(0, 16)
+  const missing = drafts.filter(f => endOf(f) <= now)
+  const upcoming = drafts.filter(f => endOf(f) > now)
 
   const planeOf = (f: Flight) => {
     if (f.draft) return `${f.draft.registration} ${f.draft.type}`.trim()
     const a = byId.get(f.aircraftId)
     return `${a?.registration ?? ''} ${a?.icaoType || 'type missing'}`.trim()
   }
-  const rows = (list: Flight[]) =>
-    <ul className="list">{list.map(f => <Row key={f.id} flight={f} plane={planeOf(f)} onOpen={onOpen} />)}</ul>
+  const rows = (list: Flight[], status: Status) => (
+    <ul className="list">
+      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f)} onOpen={onOpen} onMenu={setMenu} />)}
+    </ul>
+  )
 
   const t = totals(flights)
   const hidden = defaults.hidden ?? []
@@ -91,42 +128,41 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew }: {
         <h1>Flights</h1>
         <button className="primary" onClick={onNew}>New entry</button>
       </header>
-      <Segments label="View" value={view} onChange={setView}
-        items={[['logbook', 'Logbook'], ['planned', drafts.length ? `Planned (${drafts.length})` : 'Planned']]} />
-
-      {view === 'logbook' && <>
-        {due.length > 0 && (
-          <button className="notice" onClick={() => setView('planned')}>
-            <span>{due.length} {due.length === 1 ? 'flight' : 'flights'} to confirm</span><b>Review</b>
-          </button>
-        )}
-        <section className="hero">
-          <p><small>Total time</small><strong>{formatMinutes(t.total)}</strong></p>
-          <dl className="totals">
-            {summary.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-          </dl>
+      <section className="hero">
+        <p><small>Total time</small><strong>{formatMinutes(t.total)}</strong></p>
+        <dl className="totals">
+          {summary.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      </section>
+      {flights.length === 0 && <p className="hint">No entries yet.</p>}
+      {missing.length > 0 && (
+        <section className="status">
+          <h2><i className="mark missing" />Flown, times missing<span>{missing.length}</span></h2>
+          {rows(missing, 'missing')}
         </section>
-        {entries.length === 0 && <p className="hint">No entries yet.</p>}
-        {[...months].map(([month, list]) => (
-          <section key={month} className="month">
-            <h2>{showDate(month)}<span>{formatMinutes(totals(list).total)}</span></h2>
-            {rows(list)}
-          </section>
-        ))}
-      </>}
-
-      {view === 'planned' && <>
-        {drafts.length === 0 && <p className="hint">No planned flights. They appear here from your calendar.</p>}
-        {due.length > 0 && <section><h2>To confirm</h2>{rows(due)}</section>}
-        {[...byMonth(upcoming)].map(([month, list]) => (
-          <section key={month}><h2>Upcoming, {showDate(month)}</h2>{rows(list)}</section>
-        ))}
-        <label className="button wide">
-          Import calendar (.ics)
-          <input type="file" accept=".ics,text/calendar" onChange={importFile} />
-        </label>
-        {message && <p role="status">{message}</p>}
-      </>}
+      )}
+      {upcoming.length > 0 && (
+        <section className="status">
+          <h2><i className="mark upcoming" />Upcoming<span>{upcoming.length}</span></h2>
+          {[...byMonth(all ? upcoming : upcoming.slice(0, preview))].map(([month, list]) => (
+            <div key={month}><h3>{showDate(month)}</h3>{rows(list, 'upcoming')}</div>
+          ))}
+          {upcoming.length > preview &&
+            <button className="wide" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${upcoming.length} upcoming flights`}</button>}
+        </section>
+      )}
+      {entries.length > 0 && (
+        <section className="status">
+          <h2><i className="mark done" />Completed<span>{entries.length}</span></h2>
+          {[...byMonth(entries)].map(([month, list]) => (
+            <div key={month} className="month">
+              <h3>{showDate(month)}<span>{formatMinutes(totals(list).total)}</span></h3>
+              {rows(list, 'done')}
+            </div>
+          ))}
+        </section>
+      )}
+      {menu && <Menu flight={menu} onClose={() => setMenu(null)} onOpen={onOpen} onReturn={onReturn} />}
     </>
   )
 }

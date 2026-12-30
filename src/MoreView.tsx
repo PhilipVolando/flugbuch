@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AircraftList } from './AircraftList'
 import { BackupView } from './BackupView'
+import { CalendarFile } from './CalendarFile'
 import { CalendarLink } from './CalendarLink'
 import { DefaultsView } from './DefaultsView'
 import { SyncSettings } from './SyncSettings'
@@ -11,11 +12,11 @@ type Page = 'aircraft' | 'defaults' | 'sync' | 'calendar' | 'files'
 const groups: { title: string; pages: [Page, string, string][] }[] = [
   { title: 'Logbook', pages: [
     ['aircraft', 'Aircraft', 'Registrations, types and simulators'],
-    ['defaults', 'Defaults', 'New flights, home base and visible fields'],
+    ['defaults', 'Defaults', 'Home base, new flights and visible fields'],
   ] },
   { title: 'Data', pages: [
     ['sync', 'Sync', 'Keep your devices up to date'],
-    ['calendar', 'Calendar', 'Link to your roster calendar'],
+    ['calendar', 'Calendar', 'Roster link or calendar file'],
     ['files', 'Import and backup', 'Existing logbook and backup file'],
   ] },
 ]
@@ -35,7 +36,7 @@ export function MoreView({ aircraft, defaults }: { aircraft: Aircraft[]; default
         {page === 'aircraft' && <AircraftList aircraft={aircraft} />}
         {page === 'defaults' && <DefaultsView defaults={defaults} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
-        {page === 'calendar' && <><header><h1>Calendar</h1></header><div className="card"><CalendarLink /></div></>}
+        {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}
         {page === 'files' && <BackupView />}
       </>
     )

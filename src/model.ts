@@ -70,13 +70,14 @@ export type Optional = (typeof optionalFields)[number][0]
 export interface Defaults extends Synced {
   role: Role | ''
   flightNumber: string
+  // type, registration, dep und arr belegen nichts mehr vor. Sie bleiben, weil ältere Sicherungen sie enthalten.
   type: string
   registration: string
   dep: string
   arr: string
   ownName?: string // wird in der Crew-Liste ausgelassen
   hidden?: Optional[] // ausgeblendete Felder
-  homeBase?: string // ICAO-Code
+  homeBase?: string // ICAO-Code, zugleich Abflugort neuer Flüge
   postFlight?: number // Dienst nach dem letzten On-Block in Minuten, laut Betriebshandbuch
 }
 
@@ -93,6 +94,21 @@ export const emptyFlight = (): Flight => ({
   flightNumber: '', dep: '', off: '', arr: '', on: '', aircraftId: '', operation: 'SP_SE', total: 0, picName: '', crew: '',
   landingsDay: 0, landingsNight: 0, night: 0, ifr: 0,
   pic: 0, copilot: 0, dual: 0, instructor: 0, remarks: '',
+})
+
+/** Ende eines Eintrags in UTC als „YYYY-MM-DDTHH:MM“. Ankunft vor Abflug bedeutet Folgetag. */
+export function endOf(f: Flight) {
+  if (!f.date || !f.off || !f.on) return `${f.date}T23:59`
+  const day = new Date(Date.parse(`${f.date}T00:00Z`) + (f.on < f.off ? 86_400_000 : 0))
+  return `${day.toISOString().slice(0, 10)}T${f.on}`
+}
+
+/** Vorlage für den Rückflug. Zeiten, Flugnummer und Landungen bleiben leer, weil sie nicht feststehen. */
+export const returnFlight = (f: Flight): Flight => ({
+  ...emptyFlight(), date: endOf(f).slice(0, 10), dep: f.arr, arr: f.dep,
+  aircraftId: f.aircraftId, operation: f.operation, picName: f.picName, crew: f.crew,
+  pic: f.pic, copilot: f.copilot, dual: f.dual, instructor: f.instructor,
+  ...(f.draft && { draft: { registration: f.draft.registration, type: f.draft.type } }),
 })
 
 export const aircraftKey = (registration: string) =>

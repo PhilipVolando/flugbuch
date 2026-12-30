@@ -13,6 +13,8 @@ npm run build    # Ausgabe in dist/
 
 - Flüge und Simulatorsitzungen eintragen, bearbeiten, löschen
 - Flugzeuge mit Kennung; Typ-Abfrage bei adsbdb.com beim ersten Eintrag
+- Langes Drücken auf einen Flug legt den Rückflug an
+- Weltkarte der geflogenen Strecken
 - Standardwerte für neue Flüge, einzelne Felder ausblendbar
 - Crew-Liste, Statistik und EASA-Grenzen für Flugzeit, Dienstzeit, FDP und Ruhe (siehe `src/limits.ts`)
 - Nachtflugzeit aus Sonnenstand und Großkreis (Definition: FCL.010, siehe `src/night.ts`)
@@ -22,7 +24,7 @@ npm run build    # Ausgabe in dist/
 - Automatischer Abgleich zwischen Geräten über ein eigenes privates GitHub-Repository
 - Sicherung als Datei speichern und einlesen
 
-Flugplatzdaten: [OurAirports](https://ourairports.com/data/), erzeugt mit `scripts/airports.py`.
+Flugplatzdaten: [OurAirports](https://ourairports.com/data/), erzeugt mit `scripts/airports.py`. Karte: Natural Earth (gemeinfrei), erzeugt mit `scripts/land.py`.
 
 Zeiten in UTC, Dauern in Minuten. Jeder Eintrag hat `id`, `updatedAt` und `deleted` für den späteren Abgleich zwischen Geräten.
 Jeder Push auf `main` veröffentlicht die App über GitHub Pages. Der Zugangsschlüssel für den Abgleich bleibt auf dem Gerät.
