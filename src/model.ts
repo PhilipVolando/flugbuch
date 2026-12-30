@@ -187,6 +187,9 @@ export function validate(f: Flight): string[] {
   return errors
 }
 
+/** PICUS steht als Co-pilot-Zeit im Flug, mit Vermerk „PICUS“ in den Bemerkungen. */
+export const isPicus = (f: Flight) => /\bpicus\b/i.test(f.remarks)
+
 export function totals(flights: Flight[]) {
   const sum = (key: 'total' | 'night' | 'ifr' | 'pic' | 'copilot' | 'dual' | 'instructor', list: Flight[]) =>
     list.reduce((n, f) => n + f[key], 0)
@@ -194,6 +197,7 @@ export function totals(flights: Flight[]) {
   return {
     total: sum('total', real), pic: sum('pic', real), copilot: sum('copilot', real),
     dual: sum('dual', real), instructor: sum('instructor', real),
+    picus: sum('copilot', real.filter(isPicus)),
     night: sum('night', real), ifr: sum('ifr', real),
     fstd: sum('total', flights.filter(f => f.kind === 'fstd')),
     landings: real.reduce((n, f) => n + f.landingsDay + f.landingsNight, 0),

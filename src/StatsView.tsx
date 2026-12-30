@@ -33,6 +33,7 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
     ['Flights', String(real.length)],
     ['Hours', formatMinutes(t.total)],
     ['Average', formatMinutes(real.length ? Math.round(t.total / real.length) : 0)],
+    ['PICUS', formatMinutes(t.picus)],
     ['Night', formatMinutes(t.night)],
     ['Night share', `${t.total ? Math.round((t.night / t.total) * 100) : 0}%`],
     ['Landings', String(t.landings)],
