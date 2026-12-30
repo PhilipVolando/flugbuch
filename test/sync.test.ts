@@ -77,6 +77,13 @@ test('Kalender-Link wird abgelegt, ungültiger abgelehnt', async () => {
   await expect(saveCalendarUrl('http://example.org/a.ics')).rejects.toThrow('https://')
 })
 
+test('Verbinden unterscheidet falschen Schlüssel und fehlenden Zugriff', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }))
+  await expect(connect('me/data', 'x')).rejects.toThrow('kennt diesen Schlüssel nicht')
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }))
+  await expect(connect('me/data', 'x')).rejects.toThrow('nicht ausgewählt')
+})
+
 test('Bestätigter Flug geht vor einen neueren Entwurf', async () => {
   const draft = { registration: 'D-TEST', type: '' }
   await db.flights.put({ ...flight, updatedAt: '2026-01-01T00:00:00.000Z' })

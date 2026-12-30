@@ -80,8 +80,11 @@ export async function connect(repo: string, token: string) {
   try {
     info = await (await github(repo, token)).json()
   } catch (e) {
-    if (e instanceof HttpError)
-      throw new Error('Repository nicht gefunden oder Schlüssel ohne Zugriff.')
+    if (e instanceof HttpError && e.status === 401)
+      throw new Error('GitHub kennt diesen Schlüssel nicht. Er ist unvollständig kopiert, abgelaufen oder gelöscht.')
+    if (e instanceof HttpError && e.status === 404)
+      throw new Error(`Der Schlüssel ist gültig, sieht „${repo}“ aber nicht. Der Name ist falsch geschrieben, oder das Repository ist beim Schlüssel nicht ausgewählt.`)
+    if (e instanceof HttpError) throw new Error(e.message)
     throw new Error('GitHub ist nicht erreichbar.')
   }
   if (!info.private) throw new Error('Dieses Repository ist öffentlich. Bitte stell es zuerst auf privat.')
