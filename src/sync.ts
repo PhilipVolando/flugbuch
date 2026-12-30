@@ -1,4 +1,4 @@
-import { createBackup, mergeBackup, parseBackup } from './backup'
+import { checkSignatures, createBackup, mergeBackup, mergeSignatures, parseBackup } from './backup'
 import { importCalendar } from './calendar'
 import { db } from './db'
 
@@ -7,6 +7,7 @@ import { db } from './db'
  * und optional der regelmäßig abgerufene Kalender in kalender.ics.
  */
 const DATA = 'flugbuch.json'
+const SIGNATURES = 'signatures.json'
 const CALENDAR = 'kalender.ics'
 const CALENDAR_URL = 'kalender-url.txt'
 
@@ -91,6 +92,34 @@ export async function connect(repo: string, token: string) {
   await db.connection.put({ id: 'github', repo, token, lastSync: '' })
 }
 
+/** Unterschriften liegen in einer eigenen Datei und werden nur übertragen, wenn sich etwas geändert hat. */
+async function syncSignatures(repo: string, token: string, known?: string) {
+  for (let attempt = 1; ; attempt++) {
+    const list: { name: string; sha: string }[] = await (await github(`${repo}/contents/`, token)).json()
+    const sha = list.find(f => f.name === SIGNATURES)?.sha
+    if (sha && sha === known) return
+    const remote = sha ? await read(repo, token, SIGNATURES) : null
+    if (remote) {
+      const signatures: unknown = JSON.parse(remote.text)
+      checkSignatures(signatures)
+      await mergeSignatures(signatures)
+    }
+    const local = await db.signatures.orderBy('id').toArray()
+    const text = JSON.stringify(local, null, 1)
+    if (local.length && text !== remote?.text) {
+      try {
+        await write(repo, token, SIGNATURES, text, remote?.sha)
+      } catch (e) {
+        if (isConflict(e) && attempt < 4) continue
+        throw e
+      }
+      return // den neuen Stand vermerkt der nächste Abgleich
+    }
+    await db.connection.update('github', { signatureSha: remote?.sha ?? '' })
+    return
+  }
+}
+
 async function syncOnce() {
   const c = await db.connection.get('github')
   if (!c) return
@@ -112,6 +141,7 @@ async function syncOnce() {
         throw e
       }
     }
+    await syncSignatures(c.repo, c.token, c.signatureSha)
     await db.connection.update('github', { lastSync: new Date().toISOString(), error: '' })
     return
   }

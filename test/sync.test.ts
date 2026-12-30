@@ -18,6 +18,7 @@ const github = async (url: string, init: RequestInit) => {
   if (path.startsWith('/git/blobs/'))
     return new Response(Object.values(files).find(f => f.sha === path.slice(11))!.text)
   const name = path.replace('/contents/', '')
+  if (!name) return json(Object.entries(files).map(([name, f]) => ({ name, sha: f.sha })))
   if (init.method !== 'PUT') return files[name] ? json({ sha: files[name].sha }) : json({}, 404)
   const body = JSON.parse(String(init.body))
   if (conflicts-- > 0) return json({}, 409)
@@ -27,7 +28,7 @@ const github = async (url: string, init: RequestInit) => {
   return json({})
 }
 
-const clearDevice = async () => { await db.flights.clear(); await db.aircraft.clear(); await db.defaults.clear() }
+const clearDevice = async () => { await db.flights.clear(); await db.aircraft.clear(); await db.defaults.clear(); await db.signatures.clear() }
 const flight = { ...emptyFlight(), id: 'a', remarks: 'Übung' }
 
 beforeEach(async () => {
@@ -93,4 +94,19 @@ test('Bestätigter Flug geht vor einen neueren Entwurf', async () => {
   })
   await mergeBackup(backup({ updatedAt: '2026-02-01T00:00:00.000Z', draft }))
   expect((await db.flights.get('a'))?.draft).toBeUndefined()
+})
+
+test('Unterschriften liegen in eigener Datei und werden nur bei Änderung geladen', async () => {
+  await db.signatures.put({ id: 'a', updatedAt: '2026-01-01T00:00:00.000Z', png: 'AAAA' })
+  await saveFlight(flight)
+  await sync()
+  expect(files['flugbuch.json'].text).not.toContain('AAAA')
+  expect(files['signatures.json'].text).toContain('AAAA')
+  await sync()
+  expect(puts).toBe(2)
+  expect((await db.connection.get('github'))?.signatureSha).toBe(files['signatures.json'].sha)
+  await clearDevice()
+  await connect('me/data', 'key')
+  await sync()
+  expect((await db.signatures.get('a'))?.png).toBe('AAAA')
 })

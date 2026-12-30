@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { deleteFlight, saveAircraft, saveFlight } from './db'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db, deleteFlight, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
 import { Segments } from './ui'
@@ -58,6 +59,7 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
   const [role, setRole] = useState<Role | ''>(() => source && !source.draft
     ? roles.find(([key]) => source[key] > 0)?.[0] ?? ''
     : defaults.role)
+  const signature = useLiveQuery(async () => flight ? db.signatures.get(flight.id) : undefined, [flight?.id])
   const [airports, setAirports] = useState<Airports>()
   const [fstdTime, setFstdTime] = useState(flight?.kind === 'fstd' ? formatMinutes(flight.total) : '')
   const [split, setSplit] = useState(false) // Zeit auf mehrere Funktionen verteilen
@@ -347,6 +349,10 @@ export function FlightForm({ flight, template, duty, aircraft, defaults, onClose
               <h2>Remarks</h2>
               <textarea aria-label="Remarks" rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
             </section>
+            {signature && <section className="card" key="signature">
+              <h2>Signature of PIC</h2>
+              <img className="signature" src={`data:image/png;base64,${signature.png}`} alt={`Signature for ${f.picName || 'this entry'}`} />
+            </section>}
           </div>
         </div>
 

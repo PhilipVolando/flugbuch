@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Aircraft, Defaults, Expiry, Flight } from './model'
+import type { Aircraft, Defaults, Expiry, Flight, Signature } from './model'
 
 /** Zugang für den Abgleich. Bleibt auf dem Gerät und ist nicht Teil der Sicherung. */
 interface Connection {
@@ -8,6 +8,7 @@ interface Connection {
   token: string
   lastSync: string
   error?: string
+  signatureSha?: string // zuletzt abgeglichener Stand der Unterschriften, leer nach örtlicher Änderung
 }
 
 export const db = new Dexie('flugbuch') as Dexie & {
@@ -15,11 +16,13 @@ export const db = new Dexie('flugbuch') as Dexie & {
   aircraft: EntityTable<Aircraft, 'id'>
   defaults: EntityTable<Defaults, 'id'>
   expiries: EntityTable<Expiry, 'id'>
+  signatures: EntityTable<Signature, 'id'>
   connection: EntityTable<Connection, 'id'>
 }
 db.version(1).stores({ flights: 'id, date', aircraft: 'id', defaults: 'id' })
 db.version(2).stores({ connection: 'id' })
 db.version(3).stores({ expiries: 'id' })
+db.version(4).stores({ signatures: 'id' })
 
 const now = () => new Date().toISOString()
 

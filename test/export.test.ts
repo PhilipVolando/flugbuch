@@ -31,6 +31,17 @@ test('PDF mit gültigem Aufbau und einer Seite je 22 Einträge', () => {
   expect(() => logbookPdf([], [], '', '2026-04-01')).toThrow()
 })
 
+// 2 × 1 Pixel in Graustufen
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAAAAADRSSBWAAAAC0lEQVR42mNg+A8AAQIBANnYXqMAAAAASUVORK5CYII='
+
+test('PICUS steht getrennt, die Unterschrift beim Flug', () => {
+  const entries = [flight('a', { remarks: 'PICUS' }), flight('b')]
+  expect(addUp(logbookRows(entries, planes))).toMatchObject({ picus: 90, copilot: 90 })
+  const file = logbookPdf(entries, planes, '', '2026-04-01', [{ id: 'a', updatedAt: '', png }, { id: 'x', updatedAt: '', png }])
+  expect(file.match(/\/Subtype \/Image/g)).toHaveLength(1)
+  expect(file).toContain('/Width 2 /Height 1')
+})
+
 test('Umbruch und Zeichensatz', () => {
   expect(winAnsi('Łukasz Şahin ß')).toBe('Lukasz Sahin ß')
   const lines = wrap('one two three four five six', 30, 6, 2)

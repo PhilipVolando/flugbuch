@@ -1,15 +1,16 @@
 import { useState, type ChangeEvent } from 'react'
+import { db } from './db'
 import { ExportLogbook } from './ExportLogbook'
 import { ImportLogbook } from './ImportLogbook'
 import { saveFile } from './saveFile'
 import { syncSoon } from './sync'
-import { createBackup, mergeBackup, parseBackup } from './backup'
+import { createFullBackup, mergeBackup, mergeSignatures, parseBackup } from './backup'
 
 export function BackupView({ ownName }: { ownName: string }) {
   const [message, setMessage] = useState('')
 
   async function save() {
-    const backup = await createBackup()
+    const backup = await createFullBackup()
     const name = `logbook-backup-${backup.createdAt.slice(0, 10)}.json`
     const file = new File([JSON.stringify(backup, null, 2)], name, { type: 'application/json' })
     try {
@@ -24,7 +25,11 @@ export function BackupView({ ownName }: { ownName: string }) {
     e.target.value = ''
     if (!file) return
     try {
-      const count = await mergeBackup(parseBackup(await file.text()))
+      const backup = parseBackup(await file.text())
+      let count = await mergeBackup(backup)
+      const signed = await mergeSignatures(backup.signatures ?? [])
+      if (signed) await db.connection.update('github', { signatureSha: '' })
+      count += signed
       syncSoon()
       setMessage(`Backup imported. Entries changed: ${count}.`)
     } catch (err) {

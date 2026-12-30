@@ -57,7 +57,7 @@ export function ImportLogbook() {
         </p>
         {preview.flights.length > 0 && <p>
           {showDate(dates[0])} to {showDate(dates.at(-1)!)}. Total {formatMinutes(sum.total)}, PIC {formatMinutes(sum.pic)},
-          co-pilot {formatMinutes(sum.copilot)}, dual {formatMinutes(sum.dual)}, night {formatMinutes(sum.night)},
+          co-pilot {formatMinutes(sum.copilot)}, PICUS {formatMinutes(sum.picus)}, dual {formatMinutes(sum.dual)}, night {formatMinutes(sum.night)},
           IFR {formatMinutes(sum.ifr)}, simulator {formatMinutes(sum.fstd)}, landings {sum.landings}.
         </p>}
         <Notes title="Not imported" lines={preview.skipped} />

@@ -1,4 +1,4 @@
-import { formatMinutes, type Aircraft, type Flight } from './model'
+import { formatMinutes, isPicus, type Aircraft, type Flight, type Signature } from './model'
 import { Pdf, wrap } from './pdf'
 
 /*
@@ -12,8 +12,9 @@ const ROW = 18
 export const rowsPerPage = 22
 const SIZE = 6.3
 
-type Sum = 'se' | 'me' | 'mp' | 'total' | 'landingsDay' | 'landingsNight' | 'night' | 'ifr' | 'pic' | 'copilot' | 'dual' | 'instructor' | 'fstd'
+type Sum = 'se' | 'me' | 'mp' | 'total' | 'landingsDay' | 'landingsNight' | 'night' | 'ifr' | 'pic' | 'picus' | 'copilot' | 'dual' | 'instructor' | 'fstd'
 interface Column { group: string; title: string; width: number; sum?: Sum; left?: boolean; value: (r: Row) => string }
+const SIGNATURE = 40 // Breite für die Unterschrift in der Spalte „Remarks“
 interface Row { flight?: Flight; fstd?: Flight; plane?: Aircraft; sums: Partial<Record<Sum, number>>; pic: string }
 
 const day = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`
@@ -22,24 +23,24 @@ const summed = (group: string, title: string, width: number, sum: Sum): Column =
   ({ group, title, width, sum, value: r => sum.startsWith('landings') ? String(r.sums[sum] || '') : time(r.sums[sum]) })
 
 const columns: Column[] = [
-  { group: '1|Date', title: 'dd/mm/yy', width: 36, value: r => r.flight ? day(r.flight.date) : '' },
+  { group: '1|Date', title: 'dd/mm/yy', width: 33, value: r => r.flight ? day(r.flight.date) : '' },
   { group: '2|Departure', title: 'Place', width: 24, value: r => r.flight?.dep ?? '' },
   { group: '2|Departure', title: 'Time', width: 22, value: r => r.flight?.off ?? '' },
   { group: '3|Arrival', title: 'Place', width: 24, value: r => r.flight?.arr ?? '' },
   { group: '3|Arrival', title: 'Time', width: 22, value: r => r.flight?.on ?? '' },
-  { group: '4|Aircraft', title: 'Make, model, variant', width: 46, left: true,
+  { group: '4|Aircraft', title: 'Make, model, variant', width: 40, left: true,
     value: r => r.flight && r.plane ? [r.plane.manufacturer, r.plane.type].filter(Boolean).join(' ') || r.plane.icaoType : '' },
-  { group: '4|Aircraft', title: 'Registration', width: 36, value: r => r.flight ? r.plane?.registration ?? r.flight.aircraftId : '' },
+  { group: '4|Aircraft', title: 'Registration', width: 33, value: r => r.flight ? r.plane?.registration ?? r.flight.aircraftId : '' },
   summed('5|Single-pilot time', 'SE', 26, 'se'), summed('5|Single-pilot time', 'ME', 26, 'me'),
   summed('|Multi-pilot', 'time', 32, 'mp'),
   summed('6|Total time', 'of flight', 32, 'total'),
-  { group: '7|Name(s) of PIC', title: '', width: 66, left: true, value: r => r.pic },
+  { group: '7|Name(s) of PIC', title: '', width: 60, left: true, value: r => r.pic },
   summed('8|Landings', 'Day', 17, 'landingsDay'), summed('8|Landings', 'Night', 19, 'landingsNight'),
-  summed('9|Operational condition time', 'Night', 30, 'night'), summed('9|Operational condition time', 'IFR', 32, 'ifr'),
-  summed('10|Pilot function time', 'PIC', 30, 'pic'), summed('10|Pilot function time', 'Co-pilot', 32, 'copilot'),
+  summed('9|Operational condition time', 'Night', 30, 'night'), summed('9|Operational condition time', 'IFR', 30, 'ifr'),
+  summed('10|Pilot function time', 'PIC', 28, 'pic'), summed('10|Pilot function time', 'PICUS', 28, 'picus'), summed('10|Pilot function time', 'Co-pilot', 30, 'copilot'),
   summed('10|Pilot function time', 'Dual', 28, 'dual'), summed('10|Pilot function time', 'Instructor', 30, 'instructor'),
   { group: '11|FSTD session', title: 'Date', width: 34, value: r => r.fstd ? day(r.fstd.date) : '' },
-  { group: '11|FSTD session', title: 'Type, qual. no.', width: 42,
+  { group: '11|FSTD session', title: 'Type, qual. no.', width: 40,
     value: r => r.fstd ? [r.plane?.icaoType, r.plane?.registration ?? r.fstd.aircraftId].filter(Boolean).join(' ') : '' },
   summed('11|FSTD session', 'Total', 28, 'fstd'),
   { group: '12|Remarks and endorsements', title: '', width: 88, left: true, value: r => (r.flight ?? r.fstd)!.remarks.replace(/\s*\n\s*/g, '; ') },
@@ -56,13 +57,14 @@ export function logbookRows(entries: Flight[], aircraft: Aircraft[], ownName = '
     .map(f => {
       const plane = planes.get(f.aircraftId)
       if (f.kind === 'fstd') return { fstd: f, plane, pic: '', sums: { fstd: f.total } }
-      const { total, landingsDay, landingsNight, night, ifr, pic, copilot, dual, instructor } = f
+      const picus = isPicus(f) ? f.copilot : 0
+      const { total, landingsDay, landingsNight, night, ifr, pic, dual, instructor } = f
       return {
         flight: f, plane,
         pic: own && f.picName.trim().toLowerCase() === own ? 'SELF' : f.picName,
         sums: {
           [({ SP_SE: 'se', SP_ME: 'me', MP: 'mp' } as const)[f.operation]]: total,
-          total, landingsDay, landingsNight, night, ifr, pic, copilot, dual, instructor,
+          total, landingsDay, landingsNight, night, ifr, pic, picus, copilot: f.copilot - picus, dual, instructor,
         },
       }
     })
@@ -120,7 +122,8 @@ function head(pdf: Pdf) {
   }
 }
 
-export function logbookPdf(entries: Flight[], aircraft: Aircraft[], ownName: string, printed: string): string {
+export function logbookPdf(entries: Flight[], aircraft: Aircraft[], ownName: string, printed: string, signatures: Signature[] = []): string {
+  const signed = new Map(signatures.filter(s => !s.deleted).map(s => [s.id, s.png]))
   const rows = logbookRows(entries, aircraft, ownName)
   if (!rows.length) throw new Error('There are no confirmed entries to export yet.')
   const pdf = new Pdf(PAGE.width, PAGE.height)
@@ -145,7 +148,13 @@ export function logbookPdf(entries: Flight[], aircraft: Aircraft[], ownName: str
 
     part.forEach((row, i) => {
       let x = LEFT
-      for (const c of columns) { cell(pdf, c.value(row), x, body + i * ROW, c, ROW); x += c.width }
+      const png = signed.get((row.flight ?? row.fstd)!.id)
+      for (const c of columns) {
+        const last = c === columns.at(-1)
+        cell(pdf, c.value(row), x, body + i * ROW, last && png ? { ...c, width: c.width - SIGNATURE } : c, ROW)
+        if (last && png) pdf.image(png, x + c.width - SIGNATURE, body + i * ROW + 0.8, SIGNATURE - 1, ROW - 1.6)
+        x += c.width
+      }
     })
     ;([['Total this page', here], ['Total from previous pages', before], ['Total time', after]] as const).forEach(([title, totals], i) => {
       const y = foot + i * ROW

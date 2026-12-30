@@ -1,5 +1,5 @@
 import { db } from './db'
-import type { Aircraft, Defaults, Expiry, Flight } from './model'
+import type { Aircraft, Defaults, Expiry, Flight, Signature } from './model'
 
 export interface Backup {
   app: 'flugbuch'
@@ -9,6 +9,7 @@ export interface Backup {
   aircraft: Aircraft[]
   defaults: Defaults[]
   expiries?: Expiry[] // fehlt in älteren Sicherungen
+  signatures?: Signature[] // nur in der Sicherungsdatei, der Abgleich führt sie getrennt
 }
 
 export async function createBackup(): Promise<Backup> {
@@ -22,6 +23,10 @@ export async function createBackup(): Promise<Backup> {
     expiries: await db.expiries.toArray(),
   }))
 }
+
+/** Vollständige Sicherung einschließlich der Unterschriften. */
+export const createFullBackup = async (): Promise<Backup> =>
+  ({ ...await createBackup(), signatures: await db.signatures.toArray() })
 
 const isRecord = (x: unknown): x is { id: string; updatedAt: string } =>
   typeof x === 'object' && x !== null &&
@@ -41,11 +46,18 @@ export function parseBackup(text: string): Backup {
       !Array.isArray(data.defaults) || !data.defaults.every(isRecord) ||
       (data.expiries !== undefined && (!Array.isArray(data.expiries) || !data.expiries.every(isRecord))))
     throw new Error('This file is not a valid backup.')
+  if (data.signatures !== undefined) checkSignatures(data.signatures)
   return data
 }
 
+/** Wirft, wenn es keine Liste von Unterschriften ist. */
+export function checkSignatures(list: unknown): asserts list is Signature[] {
+  if (!Array.isArray(list) || !list.every(s => isRecord(s) && /^[A-Za-z0-9+/]+=*$/.test(String((s as { png?: unknown }).png))))
+    throw new Error('The signatures cannot be read.')
+}
+
 /** Der neuere Stand gewinnt. Ein bestätigter oder gelöschter Flug geht aber immer vor einen Entwurf. */
-function isNewer(next: Flight | Aircraft | Defaults | Expiry, old: Flight | Aircraft | Defaults | Expiry | undefined) {
+function isNewer(next: Flight | Aircraft | Defaults | Expiry | Signature, old: typeof next | undefined) {
   if (!old) return true
   const settled = (x: typeof next) => !('draft' in x && x.draft) || Boolean(x.deleted)
   if (settled(next) !== settled(old)) return settled(next)
@@ -64,6 +76,16 @@ export async function mergeBackup(b: Backup): Promise<number> {
       if (isNewer(d, await db.defaults.get(d.id))) { await db.defaults.put(d); changed++ }
     for (const e of b.expiries ?? [])
       if (isNewer(e, await db.expiries.get(e.id))) { await db.expiries.put(e); changed++ }
+    return changed
+  })
+}
+
+/** Führt Unterschriften zusammen und meldet, wie viele sich geändert haben. */
+export async function mergeSignatures(list: Signature[]): Promise<number> {
+  return db.transaction('rw', db.signatures, async () => {
+    let changed = 0
+    for (const s of list)
+      if (isNewer(s, await db.signatures.get(s.id))) { await db.signatures.put(s); changed++ }
     return changed
   })
 }

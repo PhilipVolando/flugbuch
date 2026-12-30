@@ -53,10 +53,31 @@ export function wrap(text: string, width: number, size: number, maxLines: number
 const escape = (text: string) => winAnsi(text)
   .replace(/[\\()]/g, '\\$&')
   .replace(/[\x7f-\xff]/g, c => `\\${c.charCodeAt(0).toString(8)}`)
+const u32 = (s: string, at: number) =>
+  ((s.charCodeAt(at) << 24) | (s.charCodeAt(at + 1) << 16) | (s.charCodeAt(at + 2) << 8) | s.charCodeAt(at + 3)) >>> 0
+
+/** PNG in Graustufen als Bildobjekt. PDF versteht die gepackten Daten unverändert. */
+function imageObject(base64: string) {
+  const png = atob(base64)
+  if (!png.startsWith('\x89PNG') || png.charCodeAt(25) !== 0 || png.charCodeAt(28) !== 0) throw new Error('A signature has an unsupported format.')
+  const [width, height, bits] = [u32(png, 16), u32(png, 20), png.charCodeAt(24)]
+  let data = ''
+  for (let at = 8; at < png.length;) {
+    const length = u32(png, at)
+    if (png.slice(at + 4, at + 8) === 'IDAT') data += png.slice(at + 8, at + 8 + length)
+    at += length + 12
+  }
+  const hex = Array.from(data, c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('') + '>'
+  return `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent ${bits} ` +
+    `/Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 15 /Colors 1 /BitsPerComponent ${bits} /Columns ${width} >>] ` +
+    `/Length ${hex.length} >>\nstream\n${hex}\nendstream`
+}
+
 const n = (value: number) => String(Math.round(value * 100) / 100)
 
 export class Pdf {
   private pages: string[][] = []
+  private images: string[] = []
   constructor(readonly width: number, readonly height: number) {}
 
   addPage() { this.pages.push([]) }
@@ -77,8 +98,19 @@ export class Pdf {
     this.page.push(`${gray} g ${n(x)} ${n(this.height - y - h)} ${n(w)} ${n(h)} re f 0 g`)
   }
 
+  /** Setzt ein PNG in Graustufen verkleinert in den Rahmen. */
+  image(base64: string, x: number, y: number, maxWidth: number, maxHeight: number) {
+    const png = atob(base64.slice(0, 64))
+    const scale = Math.min(maxWidth / u32(png, 16), maxHeight / u32(png, 20))
+    const [w, h] = [u32(png, 16) * scale, u32(png, 20) * scale]
+    this.images.push(base64)
+    this.page.push(`q ${n(w)} 0 0 ${n(h)} ${n(x + (maxWidth - w) / 2)} ${n(this.height - y - (maxHeight + h) / 2)} cm /I${this.images.length} Do Q`)
+  }
+
   /** Die Datei besteht nur aus ASCII-Zeichen, daher ist die Länge des Textes auch die Länge in Bytes. */
   build(title: string): string {
+    const firstImage = 6 + this.pages.length * 2
+    const xobjects = this.images.map((_, i) => `/I${i + 1} ${firstImage + i} 0 R`).join(' ')
     const objects = [
       '<< /Type /Catalog /Pages 2 0 R >>',
       `<< /Type /Pages /Count ${this.pages.length} /Kids [${this.pages.map((_, i) => `${6 + i * 2} 0 R`).join(' ')}] >>`,
@@ -88,10 +120,11 @@ export class Pdf {
       ...this.pages.flatMap((page, i) => {
         const content = page.join('\n')
         return [
-          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.width)} ${n(this.height)}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`,
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(this.width)} ${n(this.height)}] /Resources << /Font << /R 3 0 R /B 4 0 R >> /XObject << ${xobjects} >> >> /Contents ${7 + i * 2} 0 R >>`,
           `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
         ]
       }),
+      ...this.images.map(imageObject),
     ]
     let file = '%PDF-1.4\n'
     const offsets = objects.map((object, i) => {

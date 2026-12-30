@@ -63,6 +63,11 @@ export interface Expiry extends Synced {
   remind: number // Erinnerung so viele Tage vorher
 }
 
+/** Unterschrift des PIC zu einem Flug, `id` ist die des Flugs. */
+export interface Signature extends Synced {
+  png: string // Base64, Graustufen ohne Transparenz, nicht interlaced
+}
+
 export const roles = [
   ['pic', 'PIC'], ['copilot', 'Co-pilot'], ['dual', 'Dual'], ['instructor', 'Instructor'],
 ] as const
@@ -195,7 +200,7 @@ export function validate(f: Flight): string[] {
   return errors
 }
 
-/** PICUS steht als Co-pilot-Zeit im Flug, mit Vermerk „PICUS“ in den Bemerkungen. */
+/** PICUS steht als Co-pilot-Zeit im Flug, mit Vermerk „PICUS“ in den Bemerkungen. Summen weisen beides getrennt aus. */
 export const isPicus = (f: Flight) => /\bpicus\b/i.test(f.remarks)
 
 export function totals(flights: Flight[]) {
@@ -203,7 +208,7 @@ export function totals(flights: Flight[]) {
     list.reduce((n, f) => n + f[key], 0)
   const real = flights.filter(f => f.kind === 'flight' && !f.draft)
   return {
-    total: sum('total', real), pic: sum('pic', real), copilot: sum('copilot', real),
+    total: sum('total', real), pic: sum('pic', real), copilot: sum('copilot', real.filter(f => !isPicus(f))),
     dual: sum('dual', real), instructor: sum('instructor', real),
     picus: sum('copilot', real.filter(isPicus)),
     night: sum('night', real), ifr: sum('ifr', real),

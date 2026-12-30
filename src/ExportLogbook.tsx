@@ -11,7 +11,7 @@ export function ExportLogbook({ ownName }: { ownName: string }) {
     setMessage('')
     try {
       const today = localToday()
-      const pdf = logbookPdf(await db.flights.toArray(), await db.aircraft.toArray(), ownName.trim(), today)
+      const pdf = logbookPdf(await db.flights.toArray(), await db.aircraft.toArray(), ownName.trim(), today, await db.signatures.toArray())
       await saveFile(new File([pdf], `logbook-${today}.pdf`, { type: 'application/pdf' }))
     } catch (e) {
       setMessage((e as Error).message)
