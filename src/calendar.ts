@@ -35,7 +35,8 @@ export function dutyTypeOf(code: string): DutyType {
   return /AIRPORT|^(A|AP|APT)[_ -]?(SBY|STBY)/i.test(code) ? 'airport' : 'standby'
 }
 
-const notDuty = /^(C\/I|C\/O|P\/U)$/
+/** Check-in, Check-out, Abholung sowie freie Tage: ORT, OFF, OFF_2, V (Teilzeit), U (Urlaub). */
+const notDuty = /^(C\/I|C\/O|P\/U|ORT|(\w_)?OFF(_\d)?|V|U)$/
 
 /** Liest Flüge und Dienste mit Uhrzeit aus dem Kalender von cube.aero. Ganztägige Termine werden ausgelassen. */
 export function readFlights(ics: string, airports: Airports): Flight[] {
