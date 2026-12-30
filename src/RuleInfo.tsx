@@ -38,14 +38,16 @@ const rules = {
   recovery: { title: 'Recurrent extended recovery rest', source: 'ORO.FTL.235 (d)', url: ORO, text: [
     'To recover from cumulative fatigue, you regularly need a rest of at least 36 hours that includes 2 local nights. No more than 168 hours may pass between the end of one and the start of the next.',
     'Twice every month, this rest must be at least 2 local days. A local day runs from 00:00 to 24:00 local time. The app counts a longer break once for every 2 days.',
-    'After 4 or more night duties, early starts or late finishes between two of these rests, the second one must be 60 hours (CS FTL.1.235 (a)). The app does not check this.',
+    'After 4 or more night duties, early starts or late finishes between two of these rests, the second one must be at least 60 hours (CS FTL.1.235 (a)).',
+    'A night duty touches 02:00 to 04:59. Early type: start from 05:00 to 05:59, finish from 23:00 to 01:59. Late type: start from 05:00 to 06:59, finish from 00:00 to 01:59. The times apply in the time zone you are acclimatised to. Duties with unknown acclimatisation are not counted, and each duty counts once.',
   ] },
-  operator: { title: 'Values set by your operator', source: 'ORO.FTL.205 (a), 210 (c) and 235 (b)', url: ORO, text: [
+  operator: { title: 'Values set by your operator', source: 'ORO.FTL.105 (8), 205 (a), 210 (c) and 235 (b)', url: ORO, text: [
     'EASA gives no fixed times for these. They are in your operations manual.',
     'Report before off-block applies only to flights without a report time. A report time from the calendar or your entry always comes first.',
     'Post-flight duty is added after the last on-block and counts as duty, not as FDP.',
     'Travel time to the accommodation matters above 30 minutes. According to EASA guidance, the 10-hour minimum rest away from home base then grows by twice the excess.',
-    'The standard values of 60 and 30 minutes for report and post-flight duty are assumptions of this app, not EASA values.',
+    'The type of disruptive schedule is set by the authority of your operator. It decides which duties count as early start or late finish for the 60-hour recovery rest.',
+    'The standard values of 60 and 30 minutes for report and post-flight duty, and the early type, are assumptions of this app, not EASA values.',
   ] },
   timeZones: { title: 'Rest after time zone differences', source: 'CS FTL.1.235 (b)', url: CS, text: [
     'Away from home base, rest is at least 14 hours after an FDP with a time difference of 4 hours or more.',

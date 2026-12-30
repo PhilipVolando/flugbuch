@@ -98,6 +98,9 @@ export const optionalFields = [
 ] as const
 export type Optional = (typeof optionalFields)[number][0]
 
+/** Art der belastenden Dienstfolge nach ORO.FTL.105 (8). */
+export type ScheduleType = 'early' | 'late'
+
 /** Vorbelegung für neue Flüge. */
 export interface Defaults extends Synced {
   role: Role | ''
@@ -114,16 +117,18 @@ export interface Defaults extends Synced {
   postFlight?: number // Dienst nach dem letzten On-Block
   reportBefore?: number // Check-in vor dem Off-Block, wenn beim Flug keiner steht
   travelTime?: number // Weg vom Flughafen zur Unterkunft auswärts
+  scheduleType?: ScheduleType // legt die Behörde des Betreibers fest
 }
 
 /** Annahmen, bis eigene Werte eingetragen oder diese bestätigt sind. 30 min Weg ist die Schwelle aus GM1 ORO.FTL.235 (b). */
-export const operatorDefaults = { reportBefore: 60, postFlight: 30, travelTime: 30 }
-export type OperatorValues = typeof operatorDefaults
+export interface OperatorValues { reportBefore: number; postFlight: number; travelTime: number; scheduleType: ScheduleType }
+export const operatorDefaults: OperatorValues = { reportBefore: 60, postFlight: 30, travelTime: 30, scheduleType: 'early' }
 export const operatorKeys = Object.keys(operatorDefaults) as (keyof OperatorValues)[]
 export const operatorValues = (d: Defaults): OperatorValues => ({
   reportBefore: d.reportBefore ?? operatorDefaults.reportBefore,
   postFlight: d.postFlight ?? operatorDefaults.postFlight,
   travelTime: d.travelTime ?? operatorDefaults.travelTime,
+  scheduleType: d.scheduleType ?? operatorDefaults.scheduleType,
 })
 
 export const noDefaults: Defaults = {

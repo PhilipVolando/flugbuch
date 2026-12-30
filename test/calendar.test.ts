@@ -32,6 +32,15 @@ test('Flug mit Kapitän als PIC und ganzer Crew', () => {
   expect(() => readFlights('kein Kalender', airports)).toThrow()
 })
 
+test('Bestätigter Flug bekommt nur einen fehlenden Check-in', async () => {
+  const [planned] = readFlights(ics(), airports)
+  await saveFlight({ ...planned, id: 'alt', flightNumber: '100', off: '08:31', report: undefined, draft: undefined })
+  expect((await importCalendar(ics())).saved).toBe(1)
+  expect(await db.flights.toArray()).toMatchObject([{ id: 'alt', off: '08:31', report: '06:30' }])
+  await saveFlight({ ...(await db.flights.toArray())[0], report: '06:00' })
+  expect((await importCalendar(ics())).saved).toBe(0)
+})
+
 test('Erneuter Import ändert nur Entwürfe', async () => {
   expect(await importCalendar(ics())).toEqual({ found: 1, saved: 1 })
   expect(await importCalendar(ics())).toEqual({ found: 1, saved: 0 })

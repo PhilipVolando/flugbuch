@@ -86,11 +86,12 @@ export function readFlights(ics: string, airports: Airports): Flight[] {
   return flights
 }
 
-/** Legt Entwürfe an oder aktualisiert sie. Bestätigte und gelöschte Flüge bleiben unverändert. */
+/** Legt Entwürfe an oder aktualisiert sie. Gelöschte Flüge bleiben unverändert, bestätigte erhalten nur einen fehlenden Check-in. */
 export async function importCalendar(ics: string) {
   const flights = readFlights(ics, await loadAirports())
   const same = (a: Flight, b: Flight) => 
     a.id === b.id || (a.date === b.date && a.dep === b.dep && a.flightNumber === b.flightNumber)
+  const digits = (f: Flight) => f.flightNumber.replace(/\D/g, '') // „100“ und „XX100“
   return db.transaction('rw', db.flights, async () => {
     const existing = await db.flights.toArray()
     let saved = 0
@@ -98,6 +99,13 @@ export async function importCalendar(ics: string) {
       // Angaben zum Dienst stammen nicht aus dem Kalender und bleiben erhalten.
       const ftl = existing.find(e => e.id === next.id)?.ftl
       const f = ftl ? { ...next, ftl } : next
+      // Bestätigten Flügen fehlt oft nur der Check-in, etwa nach dem Import eines alten Flugbuchs.
+      const confirmed = existing.find(e => !e.draft && !e.deleted && e.kind === 'flight' && f.kind === 'flight' &&
+        (same(e, f) || (e.date === f.date && e.dep === f.dep && digits(e) === digits(f))))
+      if (confirmed) {
+        if (f.report && !confirmed.report) { await saveFlight({ ...confirmed, report: f.report }); saved++ }
+        continue
+      }
       if (existing.some(e => same(e, f) && (e.deleted || !e.draft))) continue
       const old = existing.find(e => e.id === f.id)
       if (old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify(f)) continue

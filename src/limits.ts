@@ -1,4 +1,4 @@
-import { blockTime, type Flight, type FtlRules } from './model'
+import { blockTime, type Flight, type FtlRules, type ScheduleType } from './model'
 import { zoneOf, type Airports } from './night'
 
 /*
@@ -6,8 +6,8 @@ import { zoneOf, type Airports } from './night'
  * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe,
  * ORO.FTL.225 und CS FTL.1.225 Standby,
  * CS FTL.1.205 (c) verstärkte Besatzung, CS FTL.1.235 (b) Zeitzonen, ORO.FTL.205 (f) Kommandantenentscheidung.
- * ORO.FTL.235 (d) wiederkehrende verlängerte Ruhe.
- * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, belastende Dienstfolgen (auch deren 60-h-Ruhe),
+ * ORO.FTL.235 (d) wiederkehrende verlängerte Ruhe, CS FTL.1.235 (a) (2) deren Verlängerung auf 60 h.
+ * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, örtliche Nacht zwischen spätem und frühem Dienst,
  * höchstens 18 h wach bei Standby mit Abruf.
  * Kumulative Zeiträume zählen in UTC-Tagen.
  */
@@ -36,12 +36,13 @@ export interface Duty {
   discretionMax?: number // höchste FDP mit Kommandantenentscheidung
   acclimatised?: 'B' | 'D' | 'X'
   reportLocal?: number // Referenzzeit in Minuten seit Mitternacht
+  disruptive?: 'Night duty' | 'Early start' | 'Late finish'
   requiredRest: number // Mindestruhe nach diesem Dienst
   restBasis: string[] // Gründe, wenn mehr als die Grundregel gilt
   actualRest?: number // Ruhe bis zum nächsten Dienst
 }
 
-export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; airports?: Airports; now?: number }
+export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; scheduleType?: ScheduleType; airports?: Airports; now?: number }
 
 const isStandby = (d: Pick<Duty, 'kind'>) => d.kind === 'standby' || d.kind === 'airport'
 
@@ -177,11 +178,32 @@ function extraPilots(flights: Flight[]): 0 | 1 | 2 {
   return count >= 4 ? 2 : count === 3 ? 1 : 0
 }
 
-function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
+/**
+ * ORO.FTL.105 (8) und (9): Dienst, der den Schlaf stört, nach der Zeitzone, an die der Körper gewöhnt ist.
+ * Trifft mehreres zu, zählt der Dienst einmal.
+ */
+export function disruptiveKind(start: number, end: number, zone: string, type: ScheduleType): Duty['disruptive'] {
+  const from = start / MINUTE + utcOffset(zone, start)
+  const to = end / MINUTE + utcOffset(zone, end)
+  for (let day = Math.floor(from / 1440) * 1440; day < to; day += 1440)
+    if (from < day + 300 && to > day + 120) return 'Night duty'
+  const [first, last] = [from % 1440, to % 1440]
+  if (first >= 300 && first < (type === 'early' ? 360 : 420)) return 'Early start'
+  if (last < 120 || (type === 'early' && last >= 1380)) return 'Late finish'
+}
+
+function addFdp(duties: Duty[], { homeBase, airports, scheduleType = 'early' }: DutyOptions) {
   let zone = zoneOf(homeBase, airports)
+  let unknown = false // Akklimatisierung nach dem letzten Flug unbekannt, dann gibt es keine Referenzzeit
+  const mark = (duty: Duty) => {
+    if (zone && !unknown) duty.disruptive = disruptiveKind(duty.start, duty.end, zone, scheduleType)
+  }
   let since: number | undefined
   for (const duty of duties) {
-    if (duty.kind !== 'flight') continue
+    if (duty.kind !== 'flight') {
+      if (duty.kind !== 'standby') mark(duty)
+      continue
+    }
     const last = duty.flights.at(-1)!
     const lastOff = time(last.date, last.off)
     duty.fdp = (lastOff - duty.start) / MINUTE + (blockTime(last.off, last.on) ?? 0)
@@ -195,6 +217,8 @@ function addFdp(duties: Duty[], { homeBase, airports }: DutyOptions) {
     const state = difference <= 120 ? 'home' : acclimatisation(difference, (duty.start - since) / HOUR)
     if (state === 'home') since = duty.start
     if (state === 'D') { zone = local; since = duty.start }
+    unknown = state === 'X'
+    mark(duty)
     const sectors = duty.flights.length
     duty.acclimatised = state === 'home' ? 'B' : state
     duty.reportLocal = clock(state === 'X' || state === 'D' ? local : zone)
@@ -312,6 +336,8 @@ export interface RecoveryBlock {
   end: number // Beginn der nächsten
   last: Duty
   until?: number // Ende der nächsten, fehlt nach dem letzten bekannten Dienst
+  disruptive: number // Nachtdienste, frühe Starts und späte Enden dazwischen
+  minimum: number // Mindestdauer der nächsten in Minuten, 60 h ab 4 solchen Diensten
 }
 
 export function recoveryRest(duties: Duty[], { homeBase, airports, now = Date.now() }: Omit<DutyOptions, 'postFlight'>) {
@@ -319,13 +345,16 @@ export function recoveryRest(duties: Duty[], { homeBase, airports, now = Date.no
   const months = new Map<string, number>() // Ruhezeiten von 2 örtlichen Tagen je Monat
   let place = homeBase
   let start = duties[0]?.start
+  let disruptive = 0
   duties.forEach((duty, i) => {
     place = duty.flights.at(-1)?.arr ?? place
     const zone = zoneOf(place, airports) ?? zoneOf(homeBase, airports) ?? 'UTC'
     const next = duties[i + 1]
     const from = duty.end
+    if (duty.disruptive) disruptive++
     if (next && (next.start < from + 36 * HOUR || next.start < afterLocalNights(from, 2, zone))) return
-    blocks.push({ start, end: from, last: duty, until: next?.start })
+    blocks.push({ start, end: from, last: duty, until: next?.start, disruptive, minimum: (disruptive >= 4 ? 60 : 36) * 60 })
+    disruptive = 0
     start = next?.start
     // Örtliche Tage gehen von 0 bis 24 Uhr. Eine lange freie Zeit zählt je 2 Tage einmal.
     const until = next?.start ?? Math.max(now, from)

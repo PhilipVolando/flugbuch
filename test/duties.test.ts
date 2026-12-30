@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { acclimatisation, afterLocalNights, afterStandby, buildDuties, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
+import { acclimatisation, afterLocalNights, afterStandby, buildDuties, disruptiveKind, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
 import { emptyFlight, type Flight } from '../src/model'
 
 const airports = {
@@ -153,4 +153,25 @@ test('Verlängerte Ruhe: 36 h, 2 örtliche Nächte, höchstens 168 h dazwischen'
   expect(rest(day('2026-02-02'), day('2026-02-05'), day('2026-02-10')).months.get('2026-02')).toBeGreaterThanOrEqual(3)
   expect(recoveryRest(buildDuties([day('2026-02-02'), day('2026-02-05')], options),
     { ...options, now: Date.parse('2026-02-06') }).months.get('2026-02')).toBe(1)
+})
+
+test('Nachtdienst, früher Start und spätes Ende', () => {
+  const kind = (from: string, to: string, type: 'early' | 'late' = 'early') =>
+    disruptiveKind(Date.parse(`2026-02-${from}:00+01:00`), Date.parse(`2026-02-${to}:00+01:00`), 'Europe/Berlin', type)
+  expect([kind('03T04:59', '03T12:00'), kind('03T05:00', '03T12:00'), kind('03T06:00', '03T12:00'), kind('03T06:59', '03T12:00', 'late')])
+    .toEqual(['Night duty', 'Early start', undefined, 'Early start'])
+  expect([kind('03T14:00', '03T22:59'), kind('03T14:00', '03T23:00'), kind('03T14:00', '03T23:59', 'late'),
+    kind('03T14:00', '04T01:59', 'late'), kind('03T14:00', '04T02:01'), kind('03T20:00', '04T08:00')])
+    .toEqual([undefined, 'Late finish', undefined, 'Late finish', 'Night duty', 'Night duty'])
+})
+
+test('60 h verlängerte Ruhe nach 4 Nachtdiensten, frühen Starts oder späten Enden', () => {
+  const early = (n: number) => flight(`2026-02-0${n}`, 'EDDF', '05:30', 'EDDM', '06:30', { report: '04:30' }) // 5:30 Uhr Ortszeit
+  const minimum = (count: number) => {
+    const days = Array.from({ length: count }, (_, i) => early(2 + i))
+    const next = flight(`2026-02-0${4 + count}`, 'EDDM', '10:00', 'EDDF', '11:00', { report: '09:00' })
+    return recoveryRest(buildDuties([...days, next], options), options).blocks.map(b => [b.disruptive, b.minimum / 60])
+  }
+  expect(minimum(3)).toEqual([[3, 36], [0, 36]])
+  expect(minimum(4)).toEqual([[4, 60], [0, 36]])
 })

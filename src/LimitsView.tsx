@@ -68,7 +68,8 @@ const monthName = (month: string) =>
 /** Verlängerte Ruhe: laufender und kommende Zeiträume, dazu Überschreitungen der letzten 28 Tage. */
 function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months: Map<string, number>; now: number }) {
   const over = (b: RecoveryBlock) => (b.end - b.start) / 60_000 > maxBetweenRecovery
-  const rows = blocks.filter(b => (b.until ?? Infinity) > now || (over(b) && b.end > now - 28 * 86_400_000))
+  const tooShort = (b: RecoveryBlock) => b.until !== undefined && (b.until - b.end) / 60_000 < b.minimum
+  const rows = blocks.filter(b => (b.until ?? Infinity) > now || ((over(b) || tooShort(b)) && b.end > now - 28 * 86_400_000))
   const lastEnd = blocks.at(-1)?.end ?? 0
   const firstStart = blocks[0]?.start ?? Infinity
   const monthOf = (at: number) => new Date(at).toISOString().slice(0, 7)
@@ -86,9 +87,10 @@ function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months
             <strong className={over(b) ? 'bad' : undefined}>{show((b.end - b.start) / 60_000)}<small>max {show(maxBetweenRecovery)}</small></strong>
           </div>
           {b.until !== undefined
-            ? <div className="period"><span>Recovery rest<small>until {moment(b.until)}</small></span>
-                <strong>{show((b.until - b.end) / 60_000)}<small>min 36:00</small></strong></div>
-            : <p className="hint">No later duty is known. If more duties follow, the next recovery rest must start by {moment(b.start + maxBetweenRecovery * 60_000)}.</p>}
+            ? <div className="period"><span>Recovery rest<small>until {moment(b.until)}</small>
+                  {b.minimum > 2160 && <small>After {b.disruptive} night, early or late duties.</small>}</span>
+                <strong className={tooShort(b) ? 'bad' : undefined}>{show((b.until - b.end) / 60_000)}<small>min {show(b.minimum)}</small></strong></div>
+            : <p className="hint">No later duty is known. If more duties follow, the next recovery rest must start by {moment(b.start + maxBetweenRecovery * 60_000)}{b.minimum > 2160 && ` and last at least ${show(b.minimum)}, after ${b.disruptive} night, early or late duties`}.</p>}
         </div>
       ))}
       <div className="rest">
@@ -124,6 +126,7 @@ function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty
       {d.extraPilots > 0 && !rules.facility && <p className="hint">Augmented crew. Choose the rest facility to extend the maximum FDP.</p>}
       {over && !rules.extendedFdp && d.fdp! <= d.discretionMax! &&
         <p className="errors">Only possible with commander’s discretion (max {show(d.discretionMax!)}).</p>}
+      {d.disruptive && <p className="hint">{d.disruptive}.</p>}
       {d.flights.length > 0 && (
         <div className="period">
           <span>Flight time
@@ -216,7 +219,7 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
       <p className="hint">
         EASA limits from Regulation (EU) No 965/2012, ORO.FTL.205, 210, 225 and 235, and from CS-FTL.1, for flight crew.
         All times in UTC. Calendar duties without times are not counted. Report {operator.reportBefore} minutes before off-block if missing, post-flight duty {operator.postFlight} minutes (More &gt; Defaults).
-        Not included: FDP extensions without in-flight rest, split duty, disruptive schedules and the 18-hour awake limit after standby. Your operator’s calculation is binding.
+        Not included: FDP extensions without in-flight rest, split duty, the local night between a late and an early duty at home base, and the 18-hour awake limit after standby. Your operator’s calculation is binding.
       </p>
     </>
   )
