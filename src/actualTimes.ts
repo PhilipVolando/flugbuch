@@ -18,7 +18,9 @@ export type Requests = Record<string, string> // Schlüssel des Flugs und Zeitpu
 
 const DAY = 86_400_000
 const REACH = 9 // Tage; FlightAware gibt im privaten Tarif höchstens 10 Tage zurück heraus
-const RETRY = 6 * 3_600_000
+const RETRY = 3_600_000
+const WAIT = 60 * 60_000 // nach geplanter Ankunft; früher fehlt On-Block oft noch
+const MANUAL = { count: 3, within: 5 * 60_000 } // eigene Abfragen je Gerät
 
 /** Schlüssel aus Flugnummer und Datum, nur diese beiden gehen an FlightAware. */
 export function requestKey(f: Pick<Flight, 'flightNumber' | 'date'>): string | null {
@@ -34,14 +36,14 @@ export function withinReach(date: string, now: number) {
 
 const complete = (r?: Result) => Boolean(r?.flights.some(a => (a.off && a.on) || a.cancelled || a.diverted))
 
-/** Unbestätigte Flüge, die nach Plan gelandet sind und noch keine Zeiten haben. Erneut frühestens nach 6 Stunden. */
+/** Unbestätigte Flüge, die nach Plan gelandet sind und noch keine Zeiten haben. Erneut frühestens nach einer Stunde. */
 export function dueRequests(flights: Flight[], results: Results, requests: Requests, now: number): string[] {
   return flights.flatMap(f => {
     if (f.kind !== 'flight' || f.deleted || !f.draft || f.draft.gone || !withinReach(f.date, now)) return []
     const planned = f.scheduled ?? f
     const landed = Date.parse(`${f.date}T${planned.off}Z`) + (blockTime(planned.off, planned.on) ?? NaN) * 60_000
     const key = requestKey(f)
-    if (!key || !(landed + 30 * 60_000 < now) || complete(results[key])) return []
+    if (!key || !(landed + WAIT < now) || complete(results[key])) return []
     return requests[key] && now - Date.parse(requests[key]) < RETRY ? [] : [key]
   })
 }
@@ -50,6 +52,12 @@ export function dueRequests(flights: Flight[], results: Results, requests: Reque
 export function addRequests(requests: Requests, keys: string[], now: number): Requests {
   const kept = Object.entries(requests).filter(([key]) => Date.parse(key.slice(-10)) > now - 30 * DAY)
   return { ...Object.fromEntries(kept), ...Object.fromEntries(keys.map(key => [key, new Date(now).toISOString()])) }
+}
+
+/** Prüft die Grenze für eigene Abfragen. Liefert die noch zählenden Zeitpunkte und die Wartezeit in ms, 0 wenn frei. */
+export function manualLimit(asked: number[], now: number) {
+  const recent = asked.filter(t => t <= now && now - t < MANUAL.within)
+  return { recent, wait: recent.length < MANUAL.count ? 0 : recent[recent.length - MANUAL.count] + MANUAL.within - now }
 }
 
 /** Der passende Flug. Eine Flugnummer kann am selben Tag mehrere Strecken haben. */

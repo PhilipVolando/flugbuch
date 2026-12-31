@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addRequests, dueRequests, matching, requestKey, withinReach, type Actual, type Result } from '../src/actualTimes'
+import { addRequests, dueRequests, manualLimit, matching, requestKey, withinReach, type Actual, type Result } from '../src/actualTimes'
 import { emptyFlight, type Flight } from '../src/model'
 
 const now = Date.parse('2026-03-10T12:00:00Z')
@@ -23,15 +23,16 @@ test('Zeitraum: heute bis 9 Tage zurück', () => {
 
 test('Angefragt werden nur gelandete, unbestätigte Flüge', () => {
   expect(dueRequests([flight()], {}, {}, now)).toEqual([key])
-  expect(dueRequests([flight()], {}, {}, Date.parse('2026-03-10T06:20:00Z'))).toEqual([])
+  expect(dueRequests([flight()], {}, {}, Date.parse('2026-03-10T06:55:00Z'))).toEqual([])
+  expect(dueRequests([flight()], {}, {}, Date.parse('2026-03-10T07:05:00Z'))).toEqual([key])
   expect(dueRequests([flight({ draft: undefined }), flight({ deleted: true }), flight({ kind: 'duty' }), flight({ flightNumber: '' })], {}, {}, now)).toEqual([])
 })
 
-test('Keine neue Anfrage bei vollständigem Ergebnis, sonst erst nach 6 Stunden', () => {
+test('Keine neue Anfrage bei vollständigem Ergebnis, sonst erst nach einer Stunde', () => {
   expect(dueRequests([flight()], { [key]: result(actual()) }, {}, now)).toEqual([])
   const partial = { [key]: result(actual({ on: '' })) }
-  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T07:00:00Z' }, now)).toEqual([])
-  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T05:00:00Z' }, now)).toEqual([key])
+  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T11:10:00Z' }, now)).toEqual([])
+  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T10:55:00Z' }, now)).toEqual([key])
 })
 
 test('Alte Anfragen fallen weg', () => {
@@ -45,4 +46,10 @@ test('Bei mehreren Strecken zählt der Abflugort', () => {
   expect(matching(r, 'XDDD')).toBeUndefined()
   expect(matching(r, '')).toBeUndefined()
   expect(matching(result(actual()), '')?.dep).toBe('XAAA')
+})
+
+test('Eigene Abfragen: höchstens 3 innerhalb von 5 Minuten', () => {
+  const minute = 60_000
+  expect(manualLimit([now - 6 * minute, now - 2 * minute, now - minute], now)).toEqual({ recent: [now - 2 * minute, now - minute], wait: 0 })
+  expect(manualLimit([now - 4 * minute, now - 2 * minute, now - minute], now).wait).toBe(minute)
 })

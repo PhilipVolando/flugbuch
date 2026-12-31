@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { clock, matching, requestKey, withinReach, type Result } from './actualTimes'
+import { clock, manualLimit, matching, requestKey, withinReach, type Result } from './actualTimes'
 import { db } from './db'
 import { aircraftKey, type Flight } from './model'
 import { readActualTimes, requestActualTimes } from './sync'
@@ -9,6 +9,16 @@ const problems: Record<string, string> = {
   key: 'FlightAware does not accept the key. Please check the secret FLIGHTAWARE_KEY in your private repository.',
   limit: 'Too many requests to FlightAware. Please try again in a minute.',
   range: 'FlightAware has no data for this date.',
+}
+
+const ASKED = 'flightaware-asked'
+/** Merkt sich eine eigene Abfrage auf diesem Gerät oder meldet, wann die nächste möglich ist. */
+function countRequest() {
+  let asked: number[] = []
+  try { asked = JSON.parse(localStorage.getItem(ASKED) ?? '[]') } catch { /* unlesbar: neu zählen */ }
+  const { recent, wait } = manualLimit(asked, Date.now())
+  if (wait) throw new Error(`Only 3 requests within 5 minutes. Please try again in ${Math.ceil(wait / 60_000)} min.`)
+  localStorage.setItem(ASKED, JSON.stringify([...recent, Date.now()]))
 }
 
 /** Vorschlag mit tatsächlichen Blockzeiten von FlightAware. Übernommen wird nur, was angetippt wird. */
@@ -45,6 +55,7 @@ export function ActualTimes({ flight, registration, onUse, onRegistration }: {
     setBusy(true)
     setError('')
     try {
+      countRequest()
       const next = await requestActualTimes(name, control.signal)
       if (!control.signal.aborted) setResult(next)
     } catch (e) {
@@ -60,7 +71,7 @@ export function ActualTimes({ flight, registration, onUse, onRegistration }: {
   const problem = error || (result?.error ? problems[result.error] ?? 'FlightAware cannot be reached right now.' : '')
   return (
     <div className="actual">
-      {found && !problem && <>
+      {found && <>
         <p><span>FlightAware: <strong>{off || '–'} – {on || '–'}</strong></span>
           {off && on && !used && <button type="button" className="link" onClick={() => onUse({ off, on })}>Use times</button>}</p>
         {found.registration && aircraftKey(found.registration) !== aircraftKey(registration) &&
@@ -73,8 +84,8 @@ export function ActualTimes({ flight, registration, onUse, onRegistration }: {
       </>}
       {result && !found && !problem && <p className="hint">FlightAware has no matching flight.</p>}
       {problem && <p className="hint" role="alert">{problem}</p>}
-      {(!found || !off || !on || problem) && <button type="button" className="link" disabled={busy} onClick={() => void load(key)}>
-        {busy ? 'Asking FlightAware, about a minute …' : 'Get times from FlightAware'}</button>}
+      <button type="button" className="link" disabled={busy} onClick={() => void load(key)}>
+        {busy ? 'Asking FlightAware, about a minute …' : result ? 'Ask FlightAware again' : 'Get times from FlightAware'}</button>
     </div>
   )
 }
