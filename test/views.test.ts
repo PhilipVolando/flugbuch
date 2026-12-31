@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { flightTimeLimits } from '../src/limits'
-import { emptyFlight, looksLikeFstd, otherCrew, properName, secondPilot, withSecondPilot, type Flight } from '../src/model'
+import { emptyFlight, looksLikeFstd, otherCrew, properName, secondPilot, withSecondPilot, type Flight, isCabin } from '../src/model'
 import { toIcao } from '../src/night'
 import { colleagues, groupBy } from '../src/stats'
 
@@ -72,4 +72,9 @@ test('Eigener Name fehlt in der angezeigten Crew', () => {
   const f = flight('2026-03-01', 60, { crew: 'CP Erika Muster\nFO Max Beispiel\nPU Tom Probe' })
   expect(otherCrew(f, 'max beispiel')).toBe('CP Erika Muster\nPU Tom Probe')
   expect(otherCrew(f, '')).toBe(f.crew)
+})
+
+test('Kabine und Cockpit nach Kürzel', () => {
+  expect(['PU', 'ST', 'FA'].every(isCabin)).toBe(true)
+  expect(['', 'PIC', 'CP', 'FO', 'SO', 'RC'].some(isCabin)).toBe(false)
 })

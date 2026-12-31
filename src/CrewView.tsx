@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import { showDate, type Flight } from './model'
+import { isCabin, showDate, type Flight } from './model'
 import { colleagues } from './stats'
+import { Segments } from './ui'
 
 export function CrewView({ flights, ownName }: { flights: Flight[]; ownName: string }) {
   const [search, setSearch] = useState('')
+  const [group, setGroup] = useState<'cockpit' | 'cabin'>('cockpit')
   const all = colleagues(flights, ownName)
   const found = all.filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const cabin = found.filter(p => p.positions.length > 0 && p.positions.every(isCabin))
+  const cockpit = found.filter(p => !cabin.includes(p))
+  const shown = group === 'cabin' ? cabin : cockpit
   return (
     <>
       <header><h1>Crew</h1></header>
@@ -16,8 +21,12 @@ export function CrewView({ flights, ownName }: { flights: Flight[]; ownName: str
           </label>}
       {!ownName && all.length > 0 &&
         <p className="hint">Add your name under More &gt; Defaults to leave yourself out of this list.</p>}
+      {all.length > 0 && <Segments label="Crew group" value={group} onChange={setGroup}
+        items={[['cockpit', `Cockpit (${cockpit.length})`], ['cabin', `Cabin (${cabin.length})`]]} />}
+      {all.length > 0 && shown.length === 0 &&
+        <p className="hint">{search.trim() ? 'No one found here.' : 'No one yet. Names appear once you confirm flights with crew.'}</p>}
       <ul className="people">
-        {found.map(p => (
+        {shown.map(p => (
           <li key={p.name}>
             <details className="card">
               <summary>

@@ -208,6 +208,9 @@ export function crewMembers(f: Flight) {
   return members.length || !f.picName ? members : [{ position: 'PIC', name: f.picName }]
 }
 
+/** Kabinenbesatzung nach dem Kürzel im Dienstplan. Ohne Kürzel gilt jemand als Pilot. */
+export const isCabin = (position: string) => position !== '' && !/^(PIC|CP|FO|SO|SF|CR|RC|RP)$/.test(position)
+
 /** Zeile des zweiten Piloten in der Crew: Position FO, sonst die mit dem eigenen Namen. */
 function secondLine(f: Flight, ownName: string) {
   const members = crewMembers(f)
