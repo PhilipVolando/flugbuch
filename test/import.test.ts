@@ -145,3 +145,10 @@ test('Übernommene Nachtzeiten werden genau einmal neu berechnet', async () => {
   expect((await db.flights.get('unbekannt'))?.night).toBe(5)
   expect(await recalculateNight()).toBe(0)
 })
+
+test('Nicht erkannte Spalten werden genannt, leere und solche mit Nullen nicht', async () => {
+  const table = (head: string, row: string) => previewImport(bytes(
+    `Date;From;To;Off-block;On-block;Registration${head}\n2026-03-05;XAAA;XBBB;08:00;09:30;D-ATST${row}`))
+  expect((await table(';Pilot Function;Empty;Holds;', ';FO;;0:00;abc')).unread).toEqual(['Pilot Function', 'Column 10 (no name)'])
+  expect((await table('', '')).unread).toEqual([])
+})

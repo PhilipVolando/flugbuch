@@ -65,6 +65,9 @@ export function ImportLogbook() {
         {preview.additions.length > 0 && <p>
           Take-offs and PF/PM are missing in {preview.additions.length} flights already in your logbook. They are added from this file, everything else stays as it is.
         </p>}
+        {preview.unread && preview.unread.length > 0 && <p>
+          Columns not recognised, their values are not imported: <strong>{preview.unread.join(', ')}</strong>.
+        </p>}
         <Notes title="Not imported" lines={preview.skipped} />
         <Notes title="Please check" lines={preview.warnings} />
         {preview.flights.length + preview.additions.length > 0 && <button className="primary wide" disabled={busy} onClick={save}>

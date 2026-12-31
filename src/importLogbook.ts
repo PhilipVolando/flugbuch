@@ -6,8 +6,11 @@ import { withNight } from './nightTime'
 import { loadAirports, toIcao, type Airports } from './night'
 import { decode, readCsv, readXlsx, unzip } from './table'
 
-/** Inhalt einer Datei. `warnings` nennt Einträge, die übernommen werden, aber geprüft werden sollten. */
-export interface Logbook { flights: Flight[]; aircraft: Aircraft[]; skipped: string[]; warnings: string[] }
+/**
+ * Inhalt einer Datei. `warnings` nennt Einträge, die übernommen werden, aber geprüft werden sollten,
+ * `unread` die Spalten einer Tabelle, deren Werte nicht übernommen werden.
+ */
+export interface Logbook { flights: Flight[]; aircraft: Aircraft[]; skipped: string[]; warnings: string[]; unread?: string[] }
 
 interface Context {
   airports: Airports
@@ -361,7 +364,11 @@ export function readTable(rows: string[][], excel: boolean, { airports, ownName,
     }
   })
   if (differing) warnings.push(`In ${differing} rows the total time differs from off-block to on-block. The block times are used.`)
-  return collect(entries, airports, aircraft, warnings, [])
+  // Spalten, in denen nur Nullen stehen, sind ohne Belang.
+  const read = new Set<number>(Object.values(at))
+  const unread = rows[head].flatMap((name, i) =>
+    !read.has(i) && body.some(row => !/^[0:.,\s]*$/.test(row[i] ?? '')) ? [name.trim() || `Column ${i + 1} (no name)`] : [])
+  return { ...collect(entries, airports, aircraft, warnings, []), unread: [...new Set(unread)] }
 }
 
 // ---------- Datei und Speichern ----------
