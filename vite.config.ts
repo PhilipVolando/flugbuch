@@ -21,7 +21,7 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: { globPatterns: ['**/*.{js,css,html,png,json}'] },
+      workbox: { globPatterns: ['**/*.{js,mjs,css,html,png,json}'] },
       manifest: {
         name: 'Logbook',
         short_name: 'Logbook',

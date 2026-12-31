@@ -19,7 +19,7 @@ function readEvents(ics: string): Record<string, string>[] {
 }
 
 /** Der Kalender nennt IATA-Codes, das Flugbuch führt ICAO-Codes. Andere Typen liefert die Abfrage zur Kennung. */
-const icaoTypes: Record<string, string> = {
+export const icaoTypes: Record<string, string> = {
   319: 'A319', 320: 'A320', 321: 'A321', '32N': 'A20N', '32Q': 'A21N',
   332: 'A332', 333: 'A333', 339: 'A339', 738: 'B738', 753: 'B753', 763: 'B763',
 }
@@ -36,7 +36,7 @@ export function dutyTypeOf(code: string): DutyType {
 }
 
 /** Check-in, Check-out, Abholung sowie freie Tage: ORT, OFF, OFF_2, V (Teilzeit), U (Urlaub). */
-const notDuty = /^(C\/I|C\/O|P\/U|ORT|(\w_)?OFF(_\d)?|V|U)$/
+export const notDuty = /^(C\/I|C\/O|P\/U|ORT|(\w_)?OFF(_\d)?|V|U)$/
 
 /** Liest Flüge und Dienste mit Uhrzeit aus dem Kalender von cube.aero. Ganztägige Termine werden ausgelassen. */
 export function readFlights(ics: string, airports: Airports): Flight[] {
@@ -90,6 +90,10 @@ const startOf = (f: Flight) => Date.parse(`${f.date}T${f.off}Z`)
 /** Eine erst später eingetragene Kennung ist kein Wechsel des Flugzeugs. */
 const changed = (a = '', b = '') => a !== '' && b !== '' && a !== b
 
+/** Der Plan kürzt zweite Vornamen weg. Steht dieselbe Person schon ausführlicher da, bleibt diese Schreibweise. */
+const fuller = (line: string, known: string[]) =>
+  known.find(k => k.startsWith(line.slice(0, line.lastIndexOf(' ') + 1)) && k.endsWith(line.slice(line.lastIndexOf(' ')))) ?? line
+
 /** Planzeiten gelten ab dem ersten Import, bis der Flug entfällt oder Ziel oder Flugzeug wechseln. Flugnummer und Abflugort stecken in der ID. */
 const keepsSchedule = (old: Flight | undefined, next: Flight) => !!old?.scheduled && !old.draft?.gone && old.arr === next.arr &&
   !changed(old.draft?.registration, next.draft?.registration) && !changed(old.draft?.type, next.draft?.type)
@@ -97,6 +101,15 @@ const keepsSchedule = (old: Flight | undefined, next: Flight) => !!old?.schedule
 /** Legt Entwürfe an oder aktualisiert sie, Planzeiten bleiben dabei stehen. Gelöschte Flüge bleiben unverändert, bestätigte erhalten nur einen fehlenden Check-in. */
 export async function importCalendar(ics: string) {
   const flights = readFlights(ics, await loadAirports())
+  const lastDay = readEvents(ics).map(e => utc(e.DTSTART)?.date ?? '').sort().at(-1) ?? ''
+  return { found: flights.length, saved: await storePlan(flights, e => e.date <= lastDay) }
+}
+
+/**
+ * Übernimmt einen gelesenen Plan. `covers` nennt die Einträge, die darin stehen müssten: Fehlen sie, wurden sie umgeplant.
+ * `partial`: Die Quelle nennt Kennung und Crew nicht immer. Was dazu schon da ist, bleibt dann stehen.
+ */
+export async function storePlan(flights: Flight[], covers: (f: Flight) => boolean, partial = false): Promise<number> {
   const same = (a: Flight, b: Flight) => 
     a.id === b.id || (a.date === b.date && a.dep === b.dep && a.flightNumber === b.flightNumber)
   const digits = (f: Flight) => f.flightNumber.replace(/\D/g, '') // „100“ und „XX100“
@@ -118,6 +131,10 @@ export async function importCalendar(ics: string) {
         ...next,
         ...(keepsSchedule(old, next) && { scheduled: old!.scheduled }),
         ...(old?.ftl && { ftl: old.ftl }),
+        ...(partial && old?.draft && next.draft && !next.draft.registration && !changed(old.draft.type, next.draft.type) && { draft: { ...next.draft, registration: old.draft.registration } }),
+        ...(partial && old && (next.crew
+          ? { crew: next.crew.split('\n').map(line => fuller(line, old.crew.split('\n'))).join('\n'), picName: fuller(next.picName, [old.picName]) }
+          : { crew: old.crew, picName: old.picName, operation: old.operation })),
       }
       // Bestätigten Flügen fehlt oft nur der Check-in, etwa nach dem Import eines alten Flugbuchs.
       const confirmed = existing.find(e => !e.draft && !e.deleted && e.kind === 'flight' && f.kind === 'flight' &&
@@ -133,13 +150,12 @@ export async function importCalendar(ics: string) {
     }
     // Künftige Entwürfe, die im Zeitraum des Kalenders nicht mehr vorkommen, wurden umgeplant.
     const now = new Date().toISOString().slice(0, 16)
-    const lastDay = readEvents(ics).map(e => utc(e.DTSTART)?.date ?? '').sort().at(-1) ?? ''
     for (const e of existing) {
       if (!e.draft || e.draft.gone || e.deleted || !e.id.startsWith('ics-')) continue
-      if (`${e.date}T${e.off}` <= now || e.date > lastDay || flights.some(f => f.id === e.id)) continue
+      if (`${e.date}T${e.off}` <= now || !covers(e) || flights.some(f => f.id === e.id)) continue
       await saveFlight({ ...e, draft: { ...e.draft, gone: true } })
       saved++
     }
-    return { found: flights.length, saved }
+    return saved
   })
 }

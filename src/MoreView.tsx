@@ -18,7 +18,7 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   ] },
   { title: 'Data', pages: [
     ['sync', 'Sync', 'Keep your devices up to date'],
-    ['calendar', 'Calendar', 'Roster link or calendar file'],
+    ['calendar', 'Calendar', 'Calendar link, roster PDF or calendar file'],
     ['files', 'Import and export', 'Existing logbook, PDF and backup file'],
   ] },
 ]
