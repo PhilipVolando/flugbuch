@@ -324,7 +324,9 @@ h2.with-info, h3.with-info { display: flex; }
 
 /* Dialoge: am Handy von unten, am Computer als Fenster in der Mitte */
 .rule p { margin: 0 0 12px; line-height: 1.55; }
-.rule h2 { margin-bottom: 12px; }
+.rule h2 { margin-bottom: 12px; outline: none; }
+.rule ul { margin: 6px 0 12px; padding: 0; list-style: none; }
+.rule li a { display: block; padding: 6px 0; }
 @media (min-width: 700px) {
   .sheet.sheet { max-height: min(86vh, 760px); margin: auto; border-radius: 18px; box-shadow: 0 24px 64px rgb(0 0 0 / .28); }
   .sheet > div { padding: 28px 32px 24px; }
