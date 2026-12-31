@@ -256,7 +256,9 @@ input::-webkit-date-and-time-value { text-align: left; }
   nav button[aria-current] { background: var(--brand-soft); }
   .form { max-width: 1040px; }
   .blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .map { aspect-ratio: 16 / 10; }
+  /* Die Karte füllt das Fenster neben der Seitenleiste. 212px: Kopfzeile, Umschalter und Ränder. */
+  .app main:has(.map) { max-width: none; padding-bottom: 32px; }
+  .map { aspect-ratio: auto; height: max(360px, calc(100vh - 212px)); }
 }
 
 /* Ablaufdaten */
