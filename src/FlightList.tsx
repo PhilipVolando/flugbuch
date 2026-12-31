@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { blockTime, endOf, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
+import { blockTime, endOf, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight, type Track } from './model'
+import { belongs } from './track'
+import { Icon } from './ui'
 
 const weekday = (date: string) =>
   new Date(`${date}T00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
@@ -18,10 +20,11 @@ function byMonth(flights: Flight[]) {
 type Status = 'done' | 'missing' | 'upcoming'
 
 /** Eine Zeile im Flugbuch: Tag, Strecke mit Zeiten, Flugzeug und Dauer. Langes Drücken oder Rechtsklick öffnet das Menü. */
-function Row({ flight: f, status, plane, onOpen, onMenu }: {
+function Row({ flight: f, status, plane, tracked, onOpen, onMenu }: {
   flight: Flight
   status: Status
   plane: string
+  tracked: boolean
   onOpen: (f: Flight) => void
   onMenu: (f: Flight) => void
 }) {
@@ -42,7 +45,7 @@ function Row({ flight: f, status, plane, onOpen, onMenu }: {
   const state = { done: 'completed', missing: 'times missing', upcoming: 'upcoming' }[status]
   return (
     <li className={status}>
-      <button aria-label={`${showDate(f.date)}, ${f.kind === 'flight' ? `${f.dep} to ${f.arr}` : 'Simulator'}, ${time}, ${state}`}
+      <button aria-label={`${showDate(f.date)}, ${f.kind === 'flight' ? `${f.dep} to ${f.arr}` : 'Simulator'}, ${time}, ${state}${tracked ? ', flight track available' : ''}`}
         onClick={() => { if (!press.current.held) onOpen(f); press.current.held = false }}
         onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
         onPointerMove={e => { if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel() }}
@@ -58,7 +61,9 @@ function Row({ flight: f, status, plane, onOpen, onMenu }: {
             : <strong>{['Simulator', ...(f.checks ?? []).map(c => c.toUpperCase())].join(' · ')}</strong>}
           <small className="plane">{[f.flightNumber, plane].filter(Boolean).join(' · ')}</small>
         </span>
-        {status === 'missing' ? <span className="tag">Add times</span> : <span className="time">{time}</span>}
+        {status === 'missing' ? <span className="tag">Add times</span> : tracked
+          ? <span className="proof"><span className="time">{time}</span><small>Track<Icon name="track" /></small></span>
+          : <span className="time">{time}</span>}
       </button>
     </li>
   )
@@ -87,8 +92,9 @@ function Menu({ flight: f, onClose, onOpen, onReturn }: {
 
 const preview = 3 // so viele bevorstehende Flüge stehen ausgeklappt da
 
-export function FlightList({ flights, aircraft, defaults, onOpen, onNew, onReturn }: {
+export function FlightList({ flights, tracks, aircraft, defaults, onOpen, onNew, onReturn }: {
   flights: Flight[]
+  tracks?: Map<string, Track>
   aircraft: Aircraft[]
   defaults: Defaults
   onOpen: (f: Flight) => void
@@ -111,7 +117,7 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew, onRetur
   }
   const rows = (list: Flight[], status: Status) => (
     <ul className="list">
-      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f)} onOpen={onOpen} onMenu={setMenu} />)}
+      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
     </ul>
   )
 

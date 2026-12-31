@@ -4,6 +4,7 @@ import { mergeBackup } from '../src/backup'
 import { db, deleteFlight, saveFlight } from '../src/db'
 import { emptyFlight } from '../src/model'
 import { connect, saveCalendarUrl, sync } from '../src/sync'
+import { belongs } from '../src/track'
 
 let files: Record<string, { sha: string; text: string }>
 let isPrivate: boolean
@@ -28,7 +29,7 @@ const github = async (url: string, init: RequestInit) => {
   return json({})
 }
 
-const clearDevice = async () => { await db.flights.clear(); await db.aircraft.clear(); await db.defaults.clear(); await db.signatures.clear() }
+const clearDevice = async () => { await db.flights.clear(); await db.aircraft.clear(); await db.defaults.clear(); await db.signatures.clear(); await db.tracks.clear() }
 const flight = { ...emptyFlight(), id: 'a', remarks: 'Übung' }
 
 beforeEach(async () => {
@@ -120,4 +121,31 @@ test('Gelandeter Entwurf fordert Zeiten an, nur mit Flugnummer und Datum', async
   const before = puts
   await sync()
   expect(puts).toBe(before)
+})
+
+test('Neue Flugspur wird übernommen, abgeglichen und nur beim passenden Flug gezeigt', async () => {
+  const date = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+  const flown = { ...flight, flightNumber: 'XX100', date, dep: 'XAAA', arr: 'XBBB', off: '08:00', on: '10:00' }
+  await saveFlight(flown)
+  await sync()
+  expect(Object.keys(JSON.parse(files['flugzeiten-anfrage.json'].text))).toEqual([`XX100 ${date}`])
+  const track = { source: 'Test', takeoff: `${date}T08:10:00Z`, landing: `${date}T09:50:00Z`, line: [50000, 8000, 40000, 3000] }
+  files['flugzeiten.json'] = { sha: 'times', text: JSON.stringify({ [`XX100 ${date}`]: { asked: new Date().toISOString(), flights: [
+    { dep: 'XAAA', arr: 'XBBB', registration: '', off: '', on: '', scheduledOff: '', scheduledOn: '', diverted: false, cancelled: false, track }] } }) }
+  await sync()
+  const saved = await db.tracks.get('a')
+  expect(saved).toMatchObject({ ...track, dep: 'XAAA', date })
+  expect(JSON.parse(files['tracks.json'].text)).toEqual([saved])
+  expect(belongs(saved, flown)).toBe(true)
+  expect(belongs(saved, { ...flown, dep: 'XCCC' })).toBe(false)
+
+  const before = puts
+  await sync()
+  expect(puts).toBe(before)
+
+  // anderes Gerät
+  await clearDevice()
+  await connect('me/data', 'key')
+  await sync()
+  expect(await db.tracks.get('a')).toEqual(saved)
 })

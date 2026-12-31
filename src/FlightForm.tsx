@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, deleteFlight, deleteSignature, saveExpiry, saveSignature, saveAircraft, saveFlight } from './db'
+import { db, deleteFlight, deleteSignature, deleteTrack, saveExpiry, saveSignature, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
 import { ActualTimes } from './TimesFromFlightAware'
+import { belongs } from './track'
+import { TrackMap } from './TrackMap'
 import { SignatureField, type NewSignature } from './SignatureField'
 import { CheckUpdates } from './CheckUpdates'
 import { checkKinds, proposeUpdates, type Check, type Update } from './checks'
@@ -80,6 +82,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     ? roles.find(([key]) => source[key] > 0)?.[0] ?? ''
     : defaults.role)
   const signature = useLiveQuery(async () => flight ? db.signatures.get(flight.id) : undefined, [flight?.id])
+  const track = useLiveQuery(async () => flight ? db.tracks.get(flight.id) : undefined, [flight?.id])
   const [signed, setSigned] = useState<NewSignature>() // gesetzt, aber noch nicht mit dem Eintrag gespeichert
   const [airports, setAirports] = useState<Airports>()
   const [fstdTime, setFstdTime] = useState(flight?.kind === 'fstd' ? formatMinutes(flight.total) : '')
@@ -288,6 +291,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     if (!confirm('Delete this entry?')) return
     await deleteFlight(f.id)
     if (signature && !signature.deleted) await deleteSignature(f.id)
+    await deleteTrack(f.id)
     syncSoon()
     onClose()
   }
@@ -451,6 +455,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
               {Boolean(flight?.checks?.length) && <p className="hint">Checks saved earlier have already changed your expiry dates. You can correct those under More &gt; Expiry dates.</p>}
               </div>}
             </section>
+            {f.kind === 'flight' && belongs(track, { date: f.date, dep: toIcao(f.dep, airports) }) && <TrackMap track={track} />}
           </div>
 
           <div className="side">

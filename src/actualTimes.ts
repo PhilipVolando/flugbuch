@@ -1,4 +1,4 @@
-import { blockTime, type Flight } from './model'
+import { blockTime, type Flight, type Track } from './model'
 
 /** Ein Flug, wie ihn der Abruf bei FlightAware im privaten Repository ablegt. Zeiten als ISO in UTC, leer wenn unbekannt. */
 export interface Actual {
@@ -11,6 +11,7 @@ export interface Actual {
   scheduledOn: string
   diverted: boolean
   cancelled: boolean
+  track?: Pick<Track, 'source' | 'takeoff' | 'landing' | 'line'> // fehlt, solange keine Flugspur vorliegt
 }
 export interface Result { asked: string; flights: Actual[]; error?: string }
 export type Results = Record<string, Result>
@@ -36,15 +37,22 @@ export function withinReach(date: string, now: number) {
 
 const complete = (r?: Result) => Boolean(r?.flights.some(a => (a.off && a.on) || a.cancelled || a.diverted))
 
-/** Unbestätigte Flüge, die nach Plan gelandet sind und noch keine Zeiten haben. Erneut frühestens nach einer Stunde. */
-export function dueRequests(flights: Flight[], results: Results, requests: Requests, now: number): string[] {
+/**
+ * Flüge, die nach Plan gelandet sind und noch keine Zeiten oder keine Flugspur haben. `tracked` sind Flüge mit gespeicherter Spur.
+ * Erneut frühestens nach einer Stunde. Fehlt nur noch die Spur, frühestens nach einem Tag.
+ */
+export function dueRequests(flights: Flight[], results: Results, requests: Requests, now: number, tracked = new Set<string>()): string[] {
   return flights.flatMap(f => {
-    if (f.kind !== 'flight' || f.deleted || !f.draft || f.draft.gone || !withinReach(f.date, now)) return []
+    if (f.kind !== 'flight' || f.deleted || f.draft?.gone || (!f.draft && tracked.has(f.id)) || !withinReach(f.date, now)) return []
     const planned = f.scheduled ?? f
     const landed = Date.parse(`${f.date}T${planned.off}Z`) + (blockTime(planned.off, planned.on) ?? NaN) * 60_000
     const key = requestKey(f)
-    if (!key || !(landed + WAIT < now) || complete(results[key])) return []
-    return requests[key] && now - Date.parse(requests[key]) < RETRY ? [] : [key]
+    if (!key || !(landed + WAIT < now)) return []
+    const result = results[key]
+    const timesDone = !f.draft || complete(result)
+    const found = matching(result, f.dep)
+    if (timesDone && (tracked.has(f.id) || found?.track || found?.cancelled)) return []
+    return requests[key] && now - Date.parse(requests[key]) < (result && timesDone ? DAY : RETRY) ? [] : [key]
   })
 }
 

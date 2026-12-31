@@ -33,6 +33,7 @@ export function App() {
   const aircraft = useLiveQuery(async () =>
     (await db.aircraft.orderBy('id').toArray()).filter(a => !a.deleted))
 
+  const tracks = useLiveQuery(async () => new Map((await db.tracks.toArray()).map(t => [t.id, t])))
   const expiries = useLiveQuery(async () => (await db.expiries.toArray()).filter(e => !e.deleted))
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
@@ -88,7 +89,7 @@ export function App() {
         <main key={visit}>
           {tab === 'flights' && <ExpiryNotice expiries={expiries} onOpen={() => show('more', 'expiries')} />}
           {tab === 'flights' &&
-            <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open}
+            <FlightList flights={logbook} tracks={tracks} aircraft={aircraft} defaults={defaults} onOpen={open}
               onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
           {tab === 'limits' && <LimitsView flights={flights} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}

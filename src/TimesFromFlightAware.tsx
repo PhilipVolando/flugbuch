@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { clock, manualLimit, matching, requestKey, withinReach, type Result } from './actualTimes'
 import { db } from './db'
 import { aircraftKey, type Flight } from './model'
-import { readActualTimes, requestActualTimes } from './sync'
+import { readActualTimes, requestActualTimes, syncSoon } from './sync'
 
 const problems: Record<string, string> = {
   key: 'FlightAware does not accept the key. Please check the secret FLIGHTAWARE_KEY in your private repository.',
@@ -58,6 +58,7 @@ export function ActualTimes({ flight, registration, onUse, onRegistration }: {
       countRequest()
       const next = await requestActualTimes(name, control.signal)
       if (!control.signal.aborted) setResult(next)
+      syncSoon() // übernimmt eine mitgelieferte Flugspur
     } catch (e) {
       if (!control.signal.aborted) setError((e as Error).message)
     }

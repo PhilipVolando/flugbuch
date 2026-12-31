@@ -1,7 +1,8 @@
 import { addRequests, dueRequests, type Requests, type Result, type Results } from './actualTimes'
-import { checkExpenses, checkSignatures, createBackup, mergeBackup, mergeExpenses, mergeSignatures, parseBackup } from './backup'
+import { checkExpenses, checkSignatures, checkTracks, createBackup, mergeBackup, mergeExpenses, mergeSignatures, mergeTracks, parseBackup } from './backup'
 import { importCalendar } from './calendar'
-import { db } from './db'
+import { db, saveTracks } from './db'
+import { belongs, newTracks } from './track'
 
 /*
  * Abgleich über ein eigenes privates GitHub-Repository. Dort liegen die Einträge in flugbuch.json
@@ -10,6 +11,7 @@ import { db } from './db'
 const DATA = 'flugbuch.json'
 const SIGNATURES = 'signatures.json'
 const EXPENSES = 'expenses.json'
+const TRACKS = 'tracks.json'
 const CALENDAR = 'kalender.ics'
 const CALENDAR_URL = 'kalender-url.txt'
 const TIMES = 'flugzeiten.json'
@@ -116,14 +118,19 @@ export async function requestActualTimes(key: string, signal: AbortSignal): Prom
   throw new Error('No answer yet. Please open this entry again in a few minutes.')
 }
 
-/** Fordert Zeiten für gelandete, noch unbestätigte Flüge an. Ein Fehler hier darf den Abgleich nicht aufhalten. */
+/** Übernimmt neue Flugspuren und fordert Zeiten und Spuren für gelandete Flüge an. Ein Fehler hier darf den Abgleich nicht aufhalten. */
 async function requestDue(repo: string, token: string) {
   try {
     const flights = await db.flights.toArray()
-    if (!dueRequests(flights, {}, {}, Date.now()).length) return
+    const withTrack = async () => {
+      const tracks = new Map((await db.tracks.toArray()).map(t => [t.id, t]))
+      return new Set(flights.filter(f => belongs(tracks.get(f.id), f)).map(f => f.id))
+    }
+    if (!dueRequests(flights, {}, {}, Date.now(), await withTrack()).length) return
     const results = await readJson<Results>(repo, token, TIMES)
+    await saveTracks(newTracks(flights, await db.tracks.toArray(), results.value))
     const requests = await readJson<Requests>(repo, token, TIMES_REQUEST)
-    const keys = dueRequests(flights, results.value, requests.value, Date.now())
+    const keys = dueRequests(flights, results.value, requests.value, Date.now(), await withTrack())
     if (keys.length) await write(repo, token, TIMES_REQUEST, JSON.stringify(addRequests(requests.value, keys, Date.now()), null, 1), requests.sha)
   } catch { /* der nächste Abgleich versucht es wieder */ }
 }
@@ -202,6 +209,34 @@ async function syncExpenses(repo: string, token: string, known?: string) {
   }
 }
 
+/** Flugspuren liegen ebenfalls in einer eigenen Datei. */
+async function syncTracks(repo: string, token: string, known?: string) {
+  for (let attempt = 1; ; attempt++) {
+    const list: { name: string; sha: string }[] = await (await github(`${repo}/contents/`, token)).json()
+    const sha = list.find(f => f.name === TRACKS)?.sha
+    if (sha && sha === known) return
+    const remote = sha ? await read(repo, token, TRACKS) : null
+    if (remote) {
+      const tracks: unknown = JSON.parse(remote.text)
+      checkTracks(tracks)
+      await mergeTracks(tracks)
+    }
+    const local = await db.tracks.orderBy('id').toArray()
+    const text = JSON.stringify(local, null, 1)
+    if (local.length && text !== remote?.text) {
+      try {
+        await write(repo, token, TRACKS, text, remote?.sha)
+      } catch (e) {
+        if (isConflict(e) && attempt < 4) continue
+        throw e
+      }
+      return // den neuen Stand vermerkt der nächste Abgleich
+    }
+    await db.connection.update('github', { trackSha: remote?.sha ?? '' })
+    return
+  }
+}
+
 async function syncOnce() {
   const c = await db.connection.get('github')
   if (!c) return
@@ -226,6 +261,7 @@ async function syncOnce() {
     await syncSignatures(c.repo, c.token, c.signatureSha)
     await syncExpenses(c.repo, c.token, c.expensesSha)
     await requestDue(c.repo, c.token)
+    await syncTracks(c.repo, c.token, (await db.connection.get('github'))?.trackSha)
     await db.connection.update('github', { lastSync: new Date().toISOString(), error: '' })
     return
   }
