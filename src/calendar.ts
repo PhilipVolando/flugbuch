@@ -77,7 +77,7 @@ export function readFlights(ics: string, airports: Airports): Flight[] {
       dep: toIcao(flight[2], airports), off: start.time, arr: toIcao(flight[3], airports), on: end.time,
       ...(reports.get(event.DTSTART) && { report: reports.get(event.DTSTART)!.time }),
       scheduled: { off: start.time, on: end.time },
-      operation: crew.some(c => c.position === 'CP') && crew.some(c => c.position === 'FO') ? 'MP' : 'SP_SE',
+      operation: crew.some(c => c.position === 'CP') && crew.some(c => /^S?FO$/.test(c.position)) ? 'MP' : 'SP_SE',
       picName: crew.find(c => c.position === 'CP')?.name ?? '',
       crew: crew.map(c => `${c.position} ${c.name}`).join('\n'),
       draft: { registration: plane?.[1].replace(/^D([A-Z]{4})$/, 'D-$1') ?? '', type: icaoTypes[plane?.[2] ?? ''] ?? '' },

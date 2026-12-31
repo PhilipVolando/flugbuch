@@ -172,7 +172,7 @@ export const discretion = (augmented: boolean) => augmented ? 180 : 120
 
 export const rulesOf = (d: Duty): FtlRules => d.flights[0]?.ftl ?? {}
 
-const pilotPosition = /^(CP|FO|SO|SF|CR|RC|RP) /
+const pilotPosition = /^(CP|FO|SFO|SO|SF|CR|RC|RP) /
 
 /**
  * Zusätzliche Piloten laut Crew-Liste. Importierte Flugbücher nennen nur Piloten, aber ohne Position. Dort zählt
