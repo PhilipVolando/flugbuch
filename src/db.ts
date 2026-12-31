@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import type { Expense } from './expenses'
 import type { Aircraft, Defaults, Expiry, Flight, Signature } from './model'
 
 /** Zugang für den Abgleich. Bleibt auf dem Gerät und ist nicht Teil der Sicherung. */
@@ -8,6 +9,7 @@ interface Connection {
   token: string
   lastSync: string
   error?: string
+  expensesSha?: string // ebenso für die Kosten
   signatureSha?: string // zuletzt abgeglichener Stand der Unterschriften, leer nach örtlicher Änderung
 }
 
@@ -17,12 +19,14 @@ export const db = new Dexie('flugbuch') as Dexie & {
   defaults: EntityTable<Defaults, 'id'>
   expiries: EntityTable<Expiry, 'id'>
   signatures: EntityTable<Signature, 'id'>
+  expenses: EntityTable<Expense, 'id'>
   connection: EntityTable<Connection, 'id'>
 }
 db.version(1).stores({ flights: 'id, date', aircraft: 'id', defaults: 'id' })
 db.version(2).stores({ connection: 'id' })
 db.version(3).stores({ expiries: 'id' })
 db.version(4).stores({ signatures: 'id' })
+db.version(5).stores({ expenses: 'id' })
 
 const now = () => new Date().toISOString()
 
@@ -40,3 +44,9 @@ async function putSignature(s: Omit<Signature, 'updatedAt'>) {
 }
 export const saveSignature = (id: string, png: string, signedAt?: string) => putSignature({ id, png, signedAt })
 export const deleteSignature = (id: string) => putSignature({ id, png: '', deleted: true })
+
+/** Kosten für die Steuererklärung. Sie liegen in einer eigenen Datei, nicht bei den Flügen. */
+export async function saveExpense(e: Expense) {
+  await db.expenses.put({ ...e, updatedAt: now() })
+  await db.connection.update('github', { expensesSha: '' })
+}

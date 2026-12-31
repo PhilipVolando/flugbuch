@@ -27,6 +27,7 @@ npm run build    # Ausgabe in dist/
 - Kalender-Link in der App eintragen; GitHub Actions ruft ihn im privaten Repository regelmäßig ab
 - Off-Block, On-Block und Kennung von FlightAware vorschlagen (`src/actualTimes.ts`); GitHub Actions fragt im privaten Repository ab, der Schlüssel liegt dort als Secret `FLIGHTAWARE_KEY`
 - Bestehendes Flugbuch einlesen: PilotLog-Export (JSON oder ZIP), Excel (.xlsx) und CSV, mit Vorschau; erkannte Spaltennamen in `src/importLogbook.ts`
+- Kosten für die Steuererklärung je Tour und Jahr, Anreise mit Auto, Bahn oder Flug (`src/expenses.ts`, deutsches Steuerrecht); eigene Datei `expenses.json` im Daten-Repository
 - Automatischer Abgleich zwischen Geräten über ein eigenes privates GitHub-Repository
 - Sicherung als Datei speichern und einlesen
 

@@ -1,4 +1,5 @@
 import { db } from './db'
+import type { Expense } from './expenses'
 import type { Aircraft, Defaults, Expiry, Flight, Signature } from './model'
 
 export interface Backup {
@@ -9,6 +10,7 @@ export interface Backup {
   aircraft: Aircraft[]
   defaults: Defaults[]
   expiries?: Expiry[] // fehlt in älteren Sicherungen
+  expenses?: Expense[] // wie die Unterschriften
   signatures?: Signature[] // nur in der Sicherungsdatei, der Abgleich führt sie getrennt
 }
 
@@ -26,7 +28,7 @@ export async function createBackup(): Promise<Backup> {
 
 /** Vollständige Sicherung einschließlich der Unterschriften. */
 export const createFullBackup = async (): Promise<Backup> =>
-  ({ ...await createBackup(), signatures: await db.signatures.toArray() })
+  ({ ...await createBackup(), signatures: await db.signatures.toArray(), expenses: await db.expenses.toArray() })
 
 const isRecord = (x: unknown): x is { id: string; updatedAt: string } =>
   typeof x === 'object' && x !== null &&
@@ -47,6 +49,7 @@ export function parseBackup(text: string): Backup {
       (data.expiries !== undefined && (!Array.isArray(data.expiries) || !data.expiries.every(isRecord))))
     throw new Error('This file is not a valid backup.')
   if (data.signatures !== undefined) checkSignatures(data.signatures)
+  if (data.expenses !== undefined) checkExpenses(data.expenses)
   return data
 }
 
@@ -56,8 +59,14 @@ export function checkSignatures(list: unknown): asserts list is Signature[] {
     throw new Error('The signatures cannot be read.')
 }
 
+/** Wirft, wenn es keine Liste von Kosten ist. */
+export function checkExpenses(list: unknown): asserts list is Expense[] {
+  if (!Array.isArray(list) || !list.every(e => isRecord(e) && ['trip', 'cost', 'settings'].includes(String((e as { kind?: unknown }).kind))))
+    throw new Error('The expenses cannot be read.')
+}
+
 /** Der neuere Stand gewinnt. Ein bestätigter oder gelöschter Flug geht aber immer vor einen Entwurf. */
-function isNewer(next: Flight | Aircraft | Defaults | Expiry | Signature, old: typeof next | undefined) {
+function isNewer(next: Flight | Aircraft | Defaults | Expiry | Signature | Expense, old: typeof next | undefined) {
   if (!old) return true
   const settled = (x: typeof next) => !('draft' in x && x.draft) || Boolean(x.deleted)
   if (settled(next) !== settled(old)) return settled(next)
@@ -86,6 +95,16 @@ export async function mergeSignatures(list: Signature[]): Promise<number> {
     let changed = 0
     for (const s of list)
       if (isNewer(s, await db.signatures.get(s.id))) { await db.signatures.put(s); changed++ }
+    return changed
+  })
+}
+
+/** Führt Kosten zusammen und meldet, wie viele sich geändert haben. */
+export async function mergeExpenses(list: Expense[]): Promise<number> {
+  return db.transaction('rw', db.expenses, async () => {
+    let changed = 0
+    for (const e of list)
+      if (isNewer(e, await db.expenses.get(e.id))) { await db.expenses.put(e); changed++ }
     return changed
   })
 }

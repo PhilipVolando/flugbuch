@@ -4,7 +4,7 @@ import { ExportLogbook } from './ExportLogbook'
 import { ImportLogbook } from './ImportLogbook'
 import { saveFile } from './saveFile'
 import { syncSoon } from './sync'
-import { createFullBackup, mergeBackup, mergeSignatures, parseBackup } from './backup'
+import { createFullBackup, mergeBackup, mergeExpenses, mergeSignatures, parseBackup } from './backup'
 
 export function BackupView({ ownName }: { ownName: string }) {
   const [message, setMessage] = useState('')
@@ -30,6 +30,9 @@ export function BackupView({ ownName }: { ownName: string }) {
       const signed = await mergeSignatures(backup.signatures ?? [])
       if (signed) await db.connection.update('github', { signatureSha: '' })
       count += signed
+      const expenses = await mergeExpenses(backup.expenses ?? [])
+      if (expenses) await db.connection.update('github', { expensesSha: '' })
+      count += expenses
       syncSoon()
       setMessage(`Backup imported. Entries changed: ${count}.`)
     } catch (err) {

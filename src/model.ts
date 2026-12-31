@@ -3,7 +3,7 @@ export const operations = [
 ] as const
 export type Operation = (typeof operations)[number][0]
 
-interface Synced {
+export interface Synced {
   id: string
   updatedAt: string // ISO, UTC. Beim Zusammenführen gewinnt der neuere Stand.
   deleted?: boolean // Löschmarke, damit Löschungen auf andere Geräte übertragen werden können.

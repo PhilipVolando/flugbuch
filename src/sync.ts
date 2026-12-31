@@ -1,5 +1,5 @@
 import { addRequests, dueRequests, type Requests, type Result, type Results } from './actualTimes'
-import { checkSignatures, createBackup, mergeBackup, mergeSignatures, parseBackup } from './backup'
+import { checkExpenses, checkSignatures, createBackup, mergeBackup, mergeExpenses, mergeSignatures, parseBackup } from './backup'
 import { importCalendar } from './calendar'
 import { db } from './db'
 
@@ -9,6 +9,7 @@ import { db } from './db'
  */
 const DATA = 'flugbuch.json'
 const SIGNATURES = 'signatures.json'
+const EXPENSES = 'expenses.json'
 const CALENDAR = 'kalender.ics'
 const CALENDAR_URL = 'kalender-url.txt'
 const TIMES = 'flugzeiten.json'
@@ -173,6 +174,34 @@ async function syncSignatures(repo: string, token: string, known?: string) {
   }
 }
 
+/** Kosten liegen wie die Unterschriften in einer eigenen Datei. So kann eine ältere App-Version sie nicht löschen. */
+async function syncExpenses(repo: string, token: string, known?: string) {
+  for (let attempt = 1; ; attempt++) {
+    const list: { name: string; sha: string }[] = await (await github(`${repo}/contents/`, token)).json()
+    const sha = list.find(f => f.name === EXPENSES)?.sha
+    if (sha && sha === known) return
+    const remote = sha ? await read(repo, token, EXPENSES) : null
+    if (remote) {
+      const expenses: unknown = JSON.parse(remote.text)
+      checkExpenses(expenses)
+      await mergeExpenses(expenses)
+    }
+    const local = await db.expenses.orderBy('id').toArray()
+    const text = JSON.stringify(local, null, 1)
+    if (local.length && text !== remote?.text) {
+      try {
+        await write(repo, token, EXPENSES, text, remote?.sha)
+      } catch (e) {
+        if (isConflict(e) && attempt < 4) continue
+        throw e
+      }
+      return // den neuen Stand vermerkt der nächste Abgleich
+    }
+    await db.connection.update('github', { expensesSha: remote?.sha ?? '' })
+    return
+  }
+}
+
 async function syncOnce() {
   const c = await db.connection.get('github')
   if (!c) return
@@ -195,6 +224,7 @@ async function syncOnce() {
       }
     }
     await syncSignatures(c.repo, c.token, c.signatureSha)
+    await syncExpenses(c.repo, c.token, c.expensesSha)
     await requestDue(c.repo, c.token)
     await db.connection.update('github', { lastSync: new Date().toISOString(), error: '' })
     return
