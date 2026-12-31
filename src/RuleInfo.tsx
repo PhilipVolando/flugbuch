@@ -67,7 +67,7 @@ function RuleDialog({ rule, onClose }: { rule: Rule; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="rule-title" onClose={onClose}
+    <dialog ref={dialog} className="sheet rule" aria-labelledby="rule-title" onClose={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div>
         <h2 id="rule-title">{rule.title}</h2>

@@ -298,7 +298,22 @@ h2.with-info, h3.with-info { display: flex; }
 .sheet .segments { margin-bottom: 8px; }
 .checks.one { grid-template-columns: 1fr; }
 .sheet { font-weight: 400; font-size: 1rem; }
-.sheet a { color: var(--accent); }
+.sheet a { color: var(--brand); }
 .plain { margin: 0 0 12px; padding: 0; list-style: none; }
 .period strong small { white-space: nowrap; }
 .sheet .field { margin-top: 12px; }
+
+/* Erklärung zur Regel: am Handy von unten, am Computer als Fenster in der Mitte */
+.rule p { margin: 0 0 12px; line-height: 1.55; }
+.rule h2 { margin-bottom: 12px; }
+@media (min-width: 700px) {
+  .rule { width: 560px; max-height: min(80vh, 720px); margin: auto; border-radius: 18px; box-shadow: 0 24px 64px rgb(0 0 0 / .28); }
+  .rule > div { padding: 28px 32px 24px; }
+  .rule h2 { margin-bottom: 16px; font-size: 1.35rem; letter-spacing: -.01em; }
+  .rule .hint { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+  .rule .wide { width: auto; min-width: 120px; margin: 20px 0 0 auto; display: block; }
+}
+@media (min-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .rule[open] { animation: rule-in .16s ease-out; }
+  @keyframes rule-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+}
