@@ -6,6 +6,7 @@ import { syncSoon } from './sync'
 import { SignatureField, type NewSignature } from './SignatureField'
 import { CheckUpdates } from './CheckUpdates'
 import { checkKinds, proposeUpdates, type Check, type Update } from './checks'
+import { DateInput } from './DateInput'
 import { TimeInput } from './TimeInput'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, nightMovements, toIcao, type Airports } from './night'
@@ -135,17 +136,18 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   // Ausgeblendete Felder erscheinen trotzdem, wenn in diesem Eintrag etwas darin steht.
   const visible = (key: Optional, used = false) => used || !defaults.hidden?.includes(key)
 
-  // Die Nachtzeit wird immer berechnet. Nur ohne bekannte Flugplätze lässt sie sich eintragen.
-  const own = Math.max(0, block - (role === 'copilot' ? toMinutes(picus) ?? 0 : 0))
-  const text = Object.fromEntries(durations.map(([key]) => [key, key === 'night' && night !== null ? formatMinutes(night)
-    : manual[key] ?? (key === role && own ? formatMinutes(own) : '')])) as Record<Duration, string>
-
   // Die Operation gehört zum Flugzeug. Nur wenn sie dort noch fehlt, fragt der Eintrag einmal danach.
   const [asked, setAsked] = useState<Operation | ''>('')
   const aircraftId = aircraftKey(registration)
   const stored = flight && !flight.draft && flight.kind === 'flight' && flight.aircraftId === aircraftId ? flight.operation
     : operationOf(aircraftId, plane.icaoType.trim().toUpperCase(), aircraft, flights) ?? (f.draft && f.operation === 'MP' ? 'MP' : undefined)
   const operation = stored ?? asked
+
+  // Die Nachtzeit wird immer berechnet. Nur ohne bekannte Flugplätze lässt sie sich eintragen.
+  // Flugzeuge mit zwei Piloten (MP) fliegen in der Regel ganz nach IFR, änderbar.
+  const own = Math.max(0, block - (role === 'copilot' ? toMinutes(picus) ?? 0 : 0))
+  const text = Object.fromEntries(durations.map(([key]) => [key, key === 'night' && night !== null ? formatMinutes(night)
+    : manual[key] ?? (key === role && own ? formatMinutes(own) : key === 'ifr' && operation === 'MP' && block ? formatMinutes(block) : '')])) as Record<Duration, string>
 
   const ownName = defaults.ownName ?? ''
   const hasSecond = role === 'copilot' || role === 'dual'
@@ -323,9 +325,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     ? line(key, 'Night (automatic)', text[key])
     : line(key, label, text[key], value => setManual({ ...manual, [key]: value }))
   const date = (
-    <Field label="Date (UTC)">
-      <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} />
-    </Field>
+    <div className="field">
+      <span>Date (UTC)</span>
+      <DateInput label="Date (UTC)" value={f.date} onChange={date => set({ date })} />
+    </div>
   )
   const dutyTimes = <>
     <Field label="Duty start (UTC)">
@@ -366,36 +369,12 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
         <div hidden={hidden('main')}>
           {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
 
-          {f.kind === 'flight' && <>
-            <h2>Times (UTC)</h2>
-            <section className="card rows">
-              <Field label="Report">
-                <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
-              </Field>
-              <Field label="Off-block">
-                <TimeInput value={f.off} onChange={off => set({ off })} />
-              </Field>
-              <Field label="On-block">
-                <TimeInput value={f.on} onChange={on => set({ on })} />
-              </Field>
-              {f.scheduled && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
-            </section>
-            <h2>Route</h2>
-            <section className="card rows">
-              <Field label="From (ICAO)">
-                <input {...code} value={f.dep} onChange={e => set({ dep: e.target.value })}
-                  onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
-              </Field>
-              <Field label="To (ICAO)">
-                <input {...code} value={f.arr} onChange={e => set({ arr: e.target.value })}
-                  onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
-              </Field>
-              {date}
-              {visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
-                <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
-              </Field>}
-            </section>
-          </>}
+          {f.kind === 'flight' && <section className="card rows">
+            {date}
+            {visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
+              <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
+            </Field>}
+          </section>}
 
           {f.kind === 'fstd' && <section className="card rows">
             {date}
@@ -437,6 +416,36 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
             <datalist id="registrations">
               {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
             </datalist>
+          </div>}
+
+          {f.kind === 'flight' && <>
+            <h2>Route</h2>
+            <section className="card rows">
+              <Field label="From (ICAO)">
+                <input {...code} value={f.dep} onChange={e => set({ dep: e.target.value })}
+                  onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
+              </Field>
+              <Field label="To (ICAO)">
+                <input {...code} value={f.arr} onChange={e => set({ arr: e.target.value })}
+                  onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
+              </Field>
+            </section>
+            <h2>Times (UTC)</h2>
+            <section className="card rows">
+              <Field label="Report">
+                <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
+              </Field>
+              <Field label="Off-block">
+                <TimeInput value={f.off} onChange={off => set({ off })} />
+              </Field>
+              <Field label="On-block">
+                <TimeInput value={f.on} onChange={on => set({ on })} />
+              </Field>
+              {f.scheduled && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
+            </section>
+          </>}
+
+          {f.kind !== 'duty' && <div key="type">
             <h2>Entry type</h2>
             <Segments label="Entry type" value={f.kind} onChange={kind => { recognised.current = false; set({ kind }) }}
               items={[['flight', 'Flight'], ['fstd', 'Simulator']]} />

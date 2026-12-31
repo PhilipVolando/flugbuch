@@ -1,4 +1,5 @@
 import { checkKinds, type Update } from './checks'
+import { DateInput } from './DateInput'
 import { showDate } from './model'
 
 const reasons = {
@@ -27,8 +28,8 @@ export function CheckUpdates({ updates, onChange }: { updates: Update[]; onChang
             <span><strong>{u.expiry.name}</strong>
               <small>{checkKinds.find(([key]) => key === u.check)![1]} · {u.isNew ? 'new under Expiry dates' : `until now ${showDate(u.expiry.expires)}`}</small></span>
           </label>
-          <input type="date" aria-label={`${u.expiry.name}: valid until`} disabled={!u.apply} value={u.expires}
-            onChange={e => onChange(u.expiry.id, { expires: e.target.value })} />
+          <DateInput label={`${u.expiry.name}: valid until`} disabled={!u.apply} value={u.expires}
+            onChange={expires => onChange(u.expiry.id, { expires })} />
           <small>{!u.apply && !u.isNew && u.expires <= u.expiry.expires ? 'Already valid for longer.' : reasons[u.check][u.basis]}</small>
         </div>
       ))}
