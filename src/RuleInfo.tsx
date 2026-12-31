@@ -54,6 +54,8 @@ const rules = {
   fdp: { title: 'Maximum flight duty period', sources: [
     at('Acclimatised, ORO.FTL.205 (b)(1)', 12065, 'The maximum daily FDP without the use of extensions'),
     at('Unknown state, ORO.FTL.205 (b)(2)', 12065, 'The maximum daily FDP when crew members are in an unknown state of acclimatisation shall be'),
+    at('Consecutive night duties, CS FTL.1.205 (a)(1)', 12157, 'When establishing the maximum FDP for consecutive night duties'),
+    { label: 'When night duties are consecutive, EASA FAQ', url: 'https://www.easa.europa.eu/en/faq/47617' },
     at('Definition of acclimatised, ORO.FTL.105 (1)', 11956, 'a state in which a crew member'),
     at('Definition of FDP, ORO.FTL.105 (12)', 11956, 'a period that commences when a crew member'),
   ], text: [
@@ -62,6 +64,7 @@ const rules = {
     'From the third sector on, each one takes off 30 minutes, down to 9:00 at the lowest. Example: report at 07:00 with 4 sectors gives 13:00 less 2 × 0:30, so 12:00.',
     'You stay acclimatised as long as you are within 2 hours of the time zone your body is used to. Beyond that, the time zone you departed from applies for the first 48 hours.',
     'With a difference of less than 4 hours, local time applies after 48 hours. With a larger one, your state is first unknown: until 72 hours for up to 6 hours of difference, 96 for up to 9 and 120 for up to 12. The maximum is then 11:00 for up to 2 sectors, whatever the time of report.',
+    'Consecutive night duties allow at most 4 sectors each. Two night duties are consecutive if only a normal rest lies between them. Another duty that is not a night duty, or an extended recovery rest, separates them. The app warns you if there are more sectors, but not while your acclimatisation is unknown.',
     'The app does not calculate the planned extension of up to 1 hour without in-flight rest, nor split duty.',
   ] },
   crew: { title: 'Augmented crew and in-flight rest', sources: [

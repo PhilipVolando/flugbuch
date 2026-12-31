@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { acclimatisation, afterLocalNights, afterStandby, buildDuties, disruptiveKind, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
+import { acclimatisation, afterLocalNights, afterStandby, buildDuties, consecutiveNights, disruptiveKind, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
 import { emptyFlight, facilitiesOf, noDefaults, type Flight } from '../src/model'
 
 const airports = {
@@ -195,4 +195,18 @@ test('Ruheplatz des Flugzeugtyps verlängert die FDP von selbst', () => {
   expect(of({ ...imported, crew: 'CP A B\nFO C D\nE F\nPU G H' }, { facilityOf })).toEqual([1, 1, 960])
   expect(facilitiesOf(noDefaults).A339).toBe(1)
   expect(facilitiesOf({ ...noDefaults, restFacilities: { A339: 0, B789: 2 } })).toEqual({ A339: 0, B789: 2 })
+})
+
+test('Aufeinanderfolgende Nachtdienste: nur Ruhe oder Standby dazwischen', () => {
+  const night = (day: string) => flight(`2026-02-${day}`, 'EDDF', '01:30', 'EDDF', '04:00', { report: '00:30' }) // ab 1:30 Uhr Ortszeit
+  const found = (...entries: Flight[]) => {
+    const duties = buildDuties(entries, options)
+    const nights = consecutiveNights(duties, recoveryRest(duties, options).blocks)
+    return duties.map(d => nights.has(d))
+  }
+  expect(found(night('03'))).toEqual([false])
+  expect(found(night('03'), night('04'), night('05'))).toEqual([true, true, true])
+  expect(found(night('03'), duty('2026-02-04', '09:00', '15:00', 'ground'), night('05'))).toEqual([false, false, false])
+  expect(found(night('03'), duty('2026-02-03', '18:00', '22:00', 'standby'), night('04'))).toEqual([true, false, true])
+  expect(found(night('03'), night('06'))).toEqual([false, false]) // verlängerte Ruhe
 })

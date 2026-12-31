@@ -6,6 +6,7 @@ import { zoneOf, type Airports } from './night'
  * ORO.FTL.205 (b) höchste tägliche FDP, ORO.FTL.210 (a) Dienstzeit und (b) Flugzeit, ORO.FTL.235 (a)/(b) Mindestruhe,
  * ORO.FTL.225 und CS FTL.1.225 Standby,
  * CS FTL.1.205 (c) verstärkte Besatzung, CS FTL.1.235 (b) Zeitzonen, ORO.FTL.205 (f) Kommandantenentscheidung.
+ * CS FTL.1.205 (a) (1) Strecken bei aufeinanderfolgenden Nachtdiensten,
  * ORO.FTL.235 (d) wiederkehrende verlängerte Ruhe, CS FTL.1.235 (a) (2) deren Verlängerung auf 60 h.
  * Nicht enthalten: Verlängerung ohne Ruhe an Bord, geteilter Dienst, örtliche Nacht zwischen spätem und frühem Dienst,
  * höchstens 18 h wach bei Standby mit Abruf.
@@ -378,6 +379,30 @@ export function recoveryRest(duties: Duty[], { homeBase, airports, now = Date.no
     }
   })
   return { blocks, months }
+}
+
+// ---------- Aufeinanderfolgende Nachtdienste, CS FTL.1.205 (a) (1) ----------
+
+/** Höchstens 4 Strecken je Dienst bei aufeinanderfolgenden Nachtdiensten. */
+export const maxNightSectors = 4
+
+/**
+ * Nachtdienste, die direkt aufeinander folgen. Ein anderer Dienst oder eine verlängerte Ruhe dazwischen trennt sie
+ * (EASA FAQ 47617). Standby zu Hause oder im Hotel trennt sie hier nicht, das ist die strengere Lesart.
+ */
+export function consecutiveNights(duties: Duty[], blocks: RecoveryBlock[]) {
+  const beforeRecovery = new Set(blocks.map(b => b.last))
+  const found = new Set<Duty>()
+  let previous: Duty | undefined
+  for (const duty of duties) {
+    if (duty.kind !== 'standby') {
+      const night = duty.disruptive === 'Night duty'
+      if (night && previous) found.add(previous).add(duty)
+      previous = night ? duty : undefined
+    }
+    if (beforeRecovery.has(duty)) previous = undefined
+  }
+  return found
 }
 
 // ---------- Kumulative Grenzen ----------
