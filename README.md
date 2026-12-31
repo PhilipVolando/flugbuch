@@ -27,12 +27,13 @@ npm run build    # Ausgabe in dist/
 - Dienstplan als PDF einlesen: „Individual duty plan“ aus NetLine/Crew (`src/roster.ts`), Text aus der PDF über pdf.js, alles auf dem Gerät
 - Kalender-Link in der App eintragen; GitHub Actions ruft ihn im privaten Repository regelmäßig ab
 - Off-Block, On-Block und Kennung von FlightAware vorschlagen (`src/actualTimes.ts`); GitHub Actions fragt im privaten Repository ab, der Schlüssel liegt dort als Secret `FLIGHTAWARE_KEY`
+- Flugspur je Flug auf einer Karte im Eintrag (`src/track.ts`, `src/TrackMap.tsx`), vereinfacht gespeichert und ohne Bindung an eine Quelle; eigene Datei `tracks.json` im Daten-Repository
 - Bestehendes Flugbuch einlesen: PilotLog-Export (JSON oder ZIP), Excel (.xlsx) und CSV, mit Vorschau; erkannte Spaltennamen in `src/importLogbook.ts`
 - Kosten für die Steuererklärung je Tour und Jahr, Anreise mit Auto, Bahn oder Flug (`src/expenses.ts`, deutsches Steuerrecht); eigene Datei `expenses.json` im Daten-Repository
 - Automatischer Abgleich zwischen Geräten über ein eigenes privates GitHub-Repository
 - Sicherung als Datei speichern und einlesen
 
-Flugplatzdaten: [OurAirports](https://ourairports.com/data/), erzeugt mit `scripts/airports.py`. Karte: Natural Earth (gemeinfrei), erzeugt mit `scripts/land.py`.
+Flugplatzdaten: [OurAirports](https://ourairports.com/data/), erzeugt mit `scripts/airports.py`. Karte: Natural Earth (gemeinfrei), erzeugt mit `scripts/land.py` und `scripts/details.py`.
 
 Zeiten in UTC, Dauern in Minuten. Jeder Eintrag hat `id`, `updatedAt` und `deleted` für den späteren Abgleich zwischen Geräten.
 Jeder Push auf `main` veröffentlicht die App über GitHub Pages. Der Zugangsschlüssel für den Abgleich bleibt auf dem Gerät.

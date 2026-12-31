@@ -104,6 +104,17 @@ export interface Signature extends Synced {
   signedAt?: string // ISO, UTC; fehlt bei übernommenen Unterschriften, dort steht das Datum nur im Bild
 }
 
+/** Vereinfachte Flugspur zu einem Flug, `id` ist die des Flugs. Die Quelle ist austauschbar, das Format nicht daran gebunden. */
+export interface Track extends Synced {
+  source: string // Anzeigename, zum Beispiel FlightAware
+  date: string // Flug, zu dem die Spur geholt wurde
+  dep: string
+  arr: string
+  takeoff: string // ISO, UTC
+  landing: string
+  line: number[] // abwechselnd Breite und Länge in Tausendstelgrad
+}
+
 export const roles = [
   ['pic', 'PIC'], ['copilot', 'Co-pilot'], ['dual', 'Dual'], ['instructor', 'Instructor'],
 ] as const

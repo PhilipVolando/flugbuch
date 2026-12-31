@@ -1,6 +1,6 @@
 import { db } from './db'
 import type { Expense } from './expenses'
-import type { Aircraft, Defaults, Expiry, Flight, Signature } from './model'
+import type { Aircraft, Defaults, Expiry, Flight, Signature, Track } from './model'
 
 export interface Backup {
   app: 'flugbuch'
@@ -11,6 +11,7 @@ export interface Backup {
   defaults: Defaults[]
   expiries?: Expiry[] // fehlt in älteren Sicherungen
   expenses?: Expense[] // wie die Unterschriften
+  tracks?: Track[] // wie die Unterschriften
   signatures?: Signature[] // nur in der Sicherungsdatei, der Abgleich führt sie getrennt
 }
 
@@ -28,7 +29,7 @@ export async function createBackup(): Promise<Backup> {
 
 /** Vollständige Sicherung einschließlich der Unterschriften. */
 export const createFullBackup = async (): Promise<Backup> =>
-  ({ ...await createBackup(), signatures: await db.signatures.toArray(), expenses: await db.expenses.toArray() })
+  ({ ...await createBackup(), signatures: await db.signatures.toArray(), expenses: await db.expenses.toArray(), tracks: await db.tracks.toArray() })
 
 const isRecord = (x: unknown): x is { id: string; updatedAt: string } =>
   typeof x === 'object' && x !== null &&
@@ -50,6 +51,7 @@ export function parseBackup(text: string): Backup {
     throw new Error('This file is not a valid backup.')
   if (data.signatures !== undefined) checkSignatures(data.signatures)
   if (data.expenses !== undefined) checkExpenses(data.expenses)
+  if (data.tracks !== undefined) checkTracks(data.tracks)
   return data
 }
 
@@ -65,8 +67,15 @@ export function checkExpenses(list: unknown): asserts list is Expense[] {
     throw new Error('The expenses cannot be read.')
 }
 
+/** Wirft, wenn es keine Liste von Flugspuren ist. */
+export function checkTracks(list: unknown): asserts list is Track[] {
+  const numbers = (x: unknown) => Array.isArray(x) && x.every(n => typeof n === 'number')
+  if (!Array.isArray(list) || !list.every(t => isRecord(t) && numbers((t as { line?: unknown }).line)))
+    throw new Error('The flight tracks cannot be read.')
+}
+
 /** Der neuere Stand gewinnt. Ein bestätigter oder gelöschter Flug geht aber immer vor einen Entwurf. */
-function isNewer(next: Flight | Aircraft | Defaults | Expiry | Signature | Expense, old: typeof next | undefined) {
+function isNewer(next: Flight | Aircraft | Defaults | Expiry | Signature | Expense | Track, old: typeof next | undefined) {
   if (!old) return true
   const settled = (x: typeof next) => !('draft' in x && x.draft) || Boolean(x.deleted)
   if (settled(next) !== settled(old)) return settled(next)
@@ -105,6 +114,16 @@ export async function mergeExpenses(list: Expense[]): Promise<number> {
     let changed = 0
     for (const e of list)
       if (isNewer(e, await db.expenses.get(e.id))) { await db.expenses.put(e); changed++ }
+    return changed
+  })
+}
+
+/** Führt Flugspuren zusammen und meldet, wie viele sich geändert haben. */
+export async function mergeTracks(list: Track[]): Promise<number> {
+  return db.transaction('rw', db.tracks, async () => {
+    let changed = 0
+    for (const t of list)
+      if (isNewer(t, await db.tracks.get(t.id))) { await db.tracks.put(t); changed++ }
     return changed
   })
 }

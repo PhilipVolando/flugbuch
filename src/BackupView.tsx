@@ -5,7 +5,7 @@ import { ImportLogbook } from './ImportLogbook'
 import { saveFile } from './saveFile'
 import { syncSoon } from './sync'
 import type { Defaults } from './model'
-import { createFullBackup, mergeBackup, mergeExpenses, mergeSignatures, parseBackup } from './backup'
+import { createFullBackup, mergeBackup, mergeExpenses, mergeSignatures, mergeTracks, parseBackup } from './backup'
 
 export function BackupView({ defaults }: { defaults: Defaults }) {
   const [message, setMessage] = useState('')
@@ -34,6 +34,9 @@ export function BackupView({ defaults }: { defaults: Defaults }) {
       const expenses = await mergeExpenses(backup.expenses ?? [])
       if (expenses) await db.connection.update('github', { expensesSha: '' })
       count += expenses
+      const tracks = await mergeTracks(backup.tracks ?? [])
+      if (tracks) await db.connection.update('github', { trackSha: '' })
+      count += tracks
       syncSoon()
       setMessage(`Backup imported. Entries changed: ${count}.`)
     } catch (err) {

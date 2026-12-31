@@ -14,6 +14,7 @@
   --bar: light-dark(#4a4063, #b9aed3);
   --peak: light-dark(#c9c2d8, #55496c);
   --sea: light-dark(#e6ebf2, #161a26);
+  --river: light-dark(#b9cbe2, #3c4a66);
   --land: light-dark(#fff, #353045);
   --danger: light-dark(#a8430c, #ffb285);
   font: 16px/1.45 system-ui, sans-serif;
@@ -456,3 +457,23 @@ h2.with-info, h3.with-info { display: flex; }
 .actual { margin-top: 10px; font-size: .9rem; }
 .actual p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
 .actual .link { min-height: 32px; margin: 0; font-size: .9rem; }
+
+/* Flugspur */
+.entry .trace { margin: 12px 0 0; padding: 14px 16px; }
+.trace svg { display: block; width: 100%; background: var(--sea); border: 1px solid var(--line); border-radius: 10px; }
+.trace path { vector-effect: non-scaling-stroke; }
+.trace .river, .trace .border, .trace .flown { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.trace .river { stroke: var(--river); stroke-width: 1px; }
+.trace .lake { fill: var(--sea); stroke: var(--river); stroke-width: .5px; }
+.trace .border { stroke: var(--peak); stroke-width: 1px; stroke-dasharray: 3 2; }
+.trace .flown { stroke: var(--brand); stroke-width: 2.5px; }
+.trace text { fill: var(--muted); stroke: var(--land); paint-order: stroke; stroke-linejoin: round; }
+.trace .city circle { fill: var(--muted); }
+.trace circle.end { fill: var(--brand); }
+.trace text.end { fill: var(--text); font-weight: 600; }
+.trace dl { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0 0; }
+.trace dt { color: var(--muted); font-size: .82rem; }
+.trace dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proof { display: grid; justify-items: end; gap: 3px; }
+.list .proof small { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; font-weight: 600; color: var(--bar); }
+.list .proof .icon { width: 15px; height: 15px; color: inherit; }

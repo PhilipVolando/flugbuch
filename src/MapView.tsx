@@ -8,7 +8,7 @@ const world: View = { x: 180, y: 150, width: 360 }
 
 let landPath: Promise<string> | undefined
 /** Landflächen, siehe scripts/land.py. Die Datei liegt in der App und ist offline verfügbar. */
-function loadLand() {
+export function loadLand() {
   landPath ??= fetch(`${import.meta.env.BASE_URL}land.json`).then(r => {
     if (!r.ok) throw new Error('land.json fehlt')
     return r.json()
@@ -21,7 +21,7 @@ function loadLand() {
   return landPath
 }
 
-const Land = memo(({ d }: { d: string }) => <path className="land" d={d} />)
+export const Land = memo(({ d }: { d: string }) => <path className="land" d={d} />)
 
 export function MapView({ flights }: { flights: Flight[] }) {
   const [airports, setAirports] = useState<Airports>()
