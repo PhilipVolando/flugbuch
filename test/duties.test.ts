@@ -190,6 +190,8 @@ test('Ruheplatz des Flugzeugtyps verlängert die FDP von selbst', () => {
   const imported = { ...long, id: 'pilotlog-1', crew: 'CP A B\nFO C D\nE F\nC D' }
   expect(of(imported, { facilityOf })).toEqual([1, 1, 960])
   expect(of(imported)).toEqual([0, undefined, 780])
+  expect(of({ ...imported, crew: 'CP A B\nFO C D\nPU E F\nST G H' }, { facilityOf })).toEqual([0, undefined, 780])
+  expect(of({ ...imported, crew: 'CP A B\nFO C D\nE F\nPU G H' }, { facilityOf })).toEqual([1, 1, 960])
   expect(facilitiesOf(noDefaults).A339).toBe(1)
   expect(facilitiesOf({ ...noDefaults, restFacilities: { A339: 0, B789: 2 } })).toEqual({ A339: 0, B789: 2 })
 })

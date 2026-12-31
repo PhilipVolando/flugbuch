@@ -172,16 +172,19 @@ export const discretion = (augmented: boolean) => augmented ? 180 : 120
 
 export const rulesOf = (d: Duty): FtlRules => d.flights[0]?.ftl ?? {}
 
+const pilotPosition = /^(CP|FO|SO|SF|CR|RC|RP) /
+
 /**
  * Zusätzliche Piloten laut Crew-Liste. Importierte Flugbücher nennen nur Piloten, aber ohne Position. Dort zählt
- * jeder Name, sofern das Flugzeug einen Ruheplatz hat. Sonst sind Dritte meist Ausbilder oder Beobachter.
+ * jeder Name ohne Position, sofern das Flugzeug einen Ruheplatz hat. Sonst sind Dritte meist Ausbilder oder Beobachter.
  */
 function extraPilots(flights: Flight[], hasFacility: boolean): 0 | 1 | 2 {
   const count = Math.max(0, ...flights.map(f => {
     const lines = (f.crew ?? '').split('\n').map(l => l.trim()).filter(Boolean)
-    if (hasFacility && /^(pilotlog|table)-/.test(f.id))
-      return new Set(lines.map(l => l.replace(/^[A-Z]{2,3} /, '').toLowerCase())).size
-    return lines.filter(l => /^(CP|FO|SO|SF|CR|RC|RP) /.test(l)).length
+    const pilots = lines.filter(l => pilotPosition.test(l))
+    if (!hasFacility || !/^(pilotlog|table)-/.test(f.id)) return pilots.length
+    const unnamed = lines.filter(l => !/^[A-Z]{2,3} /.test(l)) // PU, ST usw. sind Kabine
+    return new Set([...pilots.map(l => l.replace(pilotPosition, '')), ...unnamed].map(n => n.toLowerCase())).size
   }))
   return count >= 4 ? 2 : count === 3 ? 1 : 0
 }
