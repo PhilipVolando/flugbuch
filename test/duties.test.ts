@@ -186,6 +186,7 @@ test('Ruheplatz des Flugzeugtyps verlängert die FDP von selbst', () => {
   expect(of(long, { facilityOf })).toEqual([1, 1, 960])
   expect(of({ ...long, crew: 'CP A B\nFO C D\nPU E F' }, { facilityOf })).toEqual([0, undefined, 780])
   expect(of({ ...long, ftl: { extraPilots: 1, facility: 3 } }, { facilityOf })).toEqual([1, 3, 840])
+  expect(of({ ...long, crew: 'CP A B\nSFO C D\nFO E F' }, { facilityOf })).toEqual([1, 1, 960])
   // Importierte Flüge ohne Position, der eigene Name kann doppelt stehen.
   const imported = { ...long, id: 'pilotlog-1', crew: 'CP A B\nFO C D\nE F\nC D' }
   expect(of(imported, { facilityOf })).toEqual([1, 1, 960])

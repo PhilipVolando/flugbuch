@@ -57,6 +57,7 @@ test('Gruppen summieren je Schlüssel einmal', () => {
 test('Zweiter Pilot: aus der Crew, sonst der eigene Name', () => {
   const own = 'Max Beispiel'
   const f = flight('2026-03-01', 60, { operation: 'MP', picName: 'Erika Muster' })
+  expect(secondPilot({ ...f, crew: 'CP Erika Muster\nSFO Tom Probe' }, 'Erika Muster')).toBe('Tom Probe')
   expect(secondPilot(f, own)).toBe(own)
   expect(withSecondPilot(f, own, own)).toBe('CP Erika Muster\nFO Max Beispiel')
   const crew = { ...f, crew: 'CP Erika Muster\nFO Anna Test\nPU Tom Probe' }
@@ -76,5 +77,5 @@ test('Eigener Name fehlt in der angezeigten Crew', () => {
 
 test('Kabine und Cockpit nach Kürzel', () => {
   expect(['PU', 'ST', 'FA'].every(isCabin)).toBe(true)
-  expect(['', 'PIC', 'CP', 'FO', 'SO', 'RC'].some(isCabin)).toBe(false)
+  expect(['', 'PIC', 'CP', 'FO', 'SFO', 'SO', 'RC'].some(isCabin)).toBe(false)
 })

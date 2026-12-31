@@ -209,12 +209,13 @@ export function crewMembers(f: Flight) {
 }
 
 /** Kabinenbesatzung nach dem Kürzel im Dienstplan. Ohne Kürzel gilt jemand als Pilot. */
-export const isCabin = (position: string) => position !== '' && !/^(PIC|CP|FO|SO|SF|CR|RC|RP)$/.test(position)
+export const isCabin = (position: string) => position !== '' && !/^(PIC|CP|FO|SFO|SO|SF|CR|RC|RP)$/.test(position)
 
-/** Zeile des zweiten Piloten in der Crew: Position FO, sonst die mit dem eigenen Namen. */
+/** Zeile des zweiten Piloten in der Crew: Position FO oder SFO, sonst die mit dem eigenen Namen. */
 function secondLine(f: Flight, ownName: string) {
   const members = crewMembers(f)
-  const officer = members.findIndex(m => m.position === 'FO')
+  const first = members.findIndex(m => m.position === 'FO')
+  const officer = first >= 0 ? first : members.findIndex(m => m.position === 'SFO')
   const own = ownName.trim().toLowerCase()
   return officer >= 0 ? officer : members.findIndex(m => own && m.name.toLowerCase() === own && m.name !== f.picName)
 }
