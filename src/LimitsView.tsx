@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { buildDuties, dutyLimits, flightTimeLimits, maxBetweenRecovery, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
+import { buildDuties, dutyLimits, flightTimeLimits, consecutiveNights, maxBetweenRecovery, maxNightSectors, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
 import { aircraftKey, blockTime, dutyTypes, facilitiesOf, formatMinutes, operatorValues, showDate, type Aircraft, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { DutyRules } from './DutyRules'
@@ -108,7 +108,7 @@ function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months
   )
 }
 
-function DutyCard({ duty: d, type, next, recovery, onOpen }: { duty: Duty; type: string; next?: Duty; recovery: boolean; onOpen: (f: Flight) => void }) {
+function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Duty; type: string; next?: Duty; recovery: boolean; nights: boolean; onOpen: (f: Flight) => void }) {
   const standby = d.kind === 'standby' || d.kind === 'airport'
   const [editing, setEditing] = useState(false)
   const rules = d.fdp !== undefined ? rulesOf(d) : {}
@@ -127,6 +127,8 @@ function DutyCard({ duty: d, type, next, recovery, onOpen }: { duty: Duty; type:
       {over && !rules.extendedFdp && d.fdp! <= d.discretionMax! &&
         <p className="errors">Only possible with commander’s discretion (max {show(d.discretionMax!)}).</p>}
       {d.disruptive && <p className="hint">{d.disruptive}.</p>}
+      {nights && d.flights.length > maxNightSectors &&
+        <p className="errors">{d.flights.length} sectors. Consecutive night duties allow at most {maxNightSectors} sectors each.</p>}
       {d.flights.length > 0 && (
         <div className="period">
           <span>Flight time
@@ -185,6 +187,7 @@ export function LimitsView({ flights, aircraft, defaults, onOpen, onNew }: {
   const options = { homeBase: defaults.homeBase, airports, facilityOf, ...operator }
   const duties = buildDuties(flights, options)
   const recovery = recoveryRest(duties, options)
+  const nights = consecutiveNights(duties, recovery.blocks)
   const upcoming = duties.filter(d => d.end >= now)
   const recent = duties.filter(d => d.end < now && d.start > now - 28 * 86_400_000).reverse()
   const limits = { flight: flightTimeLimits(flights, today), duty: dutyLimits(duties, today) }
@@ -196,7 +199,7 @@ export function LimitsView({ flights, aircraft, defaults, onOpen, onNew }: {
   const history = shown && limits[shown.group].find(l => l.name === shown.name)
   const card = (d: Duty) =>
     <DutyCard key={d.entries[0].id} duty={d} type={d.flights.length ? typeOf(d.flights[0]) : ''} next={duties[duties.indexOf(d) + 1]}
-      recovery={recovery.blocks.some(b => b.last === d)} onOpen={onOpen} />
+      recovery={recovery.blocks.some(b => b.last === d)} nights={nights.has(d)} onOpen={onOpen} />
   return (
     <>
       <header><h1>Limits</h1><button className="primary" onClick={onNew}>Add duty</button></header>
