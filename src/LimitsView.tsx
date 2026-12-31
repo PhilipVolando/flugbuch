@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { buildDuties, dutyLimits, flightTimeLimits, maxBetweenRecovery, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
-import { blockTime, dutyTypes, formatMinutes, operatorValues, showDate, type Defaults, type Flight } from './model'
+import { aircraftKey, blockTime, dutyTypes, facilitiesOf, formatMinutes, operatorValues, showDate, type Aircraft, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { DutyRules } from './DutyRules'
 import { RuleInfo, type RuleKey } from './RuleInfo'
@@ -56,7 +56,7 @@ function Period({ label, rule, from, to, max }: { label: string; rule: RuleKey; 
 
 /** Welche Regel die höchste FDP bestimmt. */
 function fdpBasis(d: Duty) {
-  if (d.inFlightRest) return `+${d.extraPilots} pilot${d.extraPilots === 2 ? 's' : ''}, class ${rulesOf(d).facility} rest facility`
+  if (d.inFlightRest) return `+${d.extraPilots} pilot${d.extraPilots === 2 ? 's' : ''}, class ${d.facility} rest facility`
   const report = d.reportLocal === undefined ? '' : `report ${String(Math.floor(d.reportLocal / 60)).padStart(2, '0')}:${String(d.reportLocal % 60).padStart(2, '0')}`
   return d.acclimatised === 'X' ? 'Acclimatisation unknown'
     : d.acclimatised === 'D' ? `Acclimatised to local time, ${report}` : `Home base time applies, ${report}`
@@ -108,7 +108,7 @@ function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months
   )
 }
 
-function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty; recovery: boolean; onOpen: (f: Flight) => void }) {
+function DutyCard({ duty: d, type, next, recovery, onOpen }: { duty: Duty; type: string; next?: Duty; recovery: boolean; onOpen: (f: Flight) => void }) {
   const standby = d.kind === 'standby' || d.kind === 'airport'
   const [editing, setEditing] = useState(false)
   const rules = d.fdp !== undefined ? rulesOf(d) : {}
@@ -123,7 +123,7 @@ function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty
       {d.kind === 'standby' && <p className="hint">Counts as {show((d.end - d.start) / 240_000)} duty time (25 %).</p>}
       {d.fdpEnd !== undefined && <Period label="Flight duty period" rule="fdp" from={d.start} to={d.fdpEnd} max={max} />}
       {d.maxFdp !== undefined && <p className="hint">{fdpBasis(d)}{rules.extendedFdp && ', extended by commander’s discretion'}.</p>}
-      {d.extraPilots > 0 && !rules.facility && <p className="hint">Augmented crew. Choose the rest facility to extend the maximum FDP.</p>}
+      {d.extraPilots > 0 && !d.facility && <p className="hint">Augmented crew. Choose the rest facility to extend the maximum FDP.</p>}
       {over && !rules.extendedFdp && d.fdp! <= d.discretionMax! &&
         <p className="errors">Only possible with commander’s discretion (max {show(d.discretionMax!)}).</p>}
       {d.disruptive && <p className="hint">{d.disruptive}.</p>}
@@ -156,7 +156,7 @@ function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty
         </>}
       </div>
       {d.fdp !== undefined && <button className="wide" onClick={() => setEditing(true)}>Crew and commander’s discretion</button>}
-      {editing && <DutyRules duty={d} title={titleOf(d)} onClose={() => setEditing(false)} />}
+      {editing && <DutyRules duty={d} type={type} title={titleOf(d)} onClose={() => setEditing(false)} />}
       {d.entries.filter(f => f.kind === 'duty').map(f => (
         <button key={f.id} className="wide" onClick={() => onOpen(f)}>Edit {f.flightNumber || nameOf(f)}, {f.off} – {f.on}</button>
       ))}
@@ -164,8 +164,9 @@ function DutyCard({ duty: d, next, recovery, onOpen }: { duty: Duty; next?: Duty
   )
 }
 
-export function LimitsView({ flights, defaults, onOpen, onNew }: {
+export function LimitsView({ flights, aircraft, defaults, onOpen, onNew }: {
   flights: Flight[]
+  aircraft: Aircraft[]
   defaults: Defaults
   onOpen: (f: Flight) => void
   onNew: () => void
@@ -177,7 +178,11 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   const now = Date.now()
   const today = new Date(now).toISOString().slice(0, 10)
   const operator = operatorValues(defaults)
-  const options = { homeBase: defaults.homeBase, airports, ...operator }
+  const facilities = facilitiesOf(defaults)
+  const types = new Map(aircraft.map(a => [a.id, a.icaoType]))
+  const typeOf = (f: Flight) => f.draft?.type || types.get(f.draft ? aircraftKey(f.draft.registration) : f.aircraftId) || ''
+  const facilityOf = (f: Flight) => facilities[typeOf(f)] || undefined
+  const options = { homeBase: defaults.homeBase, airports, facilityOf, ...operator }
   const duties = buildDuties(flights, options)
   const recovery = recoveryRest(duties, options)
   const upcoming = duties.filter(d => d.end >= now)
@@ -190,7 +195,7 @@ export function LimitsView({ flights, defaults, onOpen, onNew }: {
   )
   const history = shown && limits[shown.group].find(l => l.name === shown.name)
   const card = (d: Duty) =>
-    <DutyCard key={d.entries[0].id} duty={d} next={duties[duties.indexOf(d) + 1]}
+    <DutyCard key={d.entries[0].id} duty={d} type={d.flights.length ? typeOf(d.flights[0]) : ''} next={duties[duties.indexOf(d) + 1]}
       recovery={recovery.blocks.some(b => b.last === d)} onOpen={onOpen} />
   return (
     <>

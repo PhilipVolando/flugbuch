@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { acclimatisation, afterLocalNights, afterStandby, buildDuties, disruptiveKind, dutyLimits, maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, recoveryRest } from '../src/limits'
-import { emptyFlight, type Flight } from '../src/model'
+import { emptyFlight, facilitiesOf, noDefaults, type Flight } from '../src/model'
 
 const airports = {
   zones: ['Europe/Berlin', 'America/Toronto'], iata: {},
@@ -174,4 +174,22 @@ test('60 h verlängerte Ruhe nach 4 Nachtdiensten, frühen Starts oder späten E
   }
   expect(minimum(3)).toEqual([[3, 36], [0, 36]])
   expect(minimum(4)).toEqual([[4, 60], [0, 36]])
+})
+
+test('Ruheplatz des Flugzeugtyps verlängert die FDP von selbst', () => {
+  const facilityOf = () => 1 as const
+  const long = flight('2026-02-03', 'EDDF', '10:00', 'CYYZ', '18:45', { report: '08:15', crew: 'CP A B\nFO C D\nFO E F' })
+  const of = (f: Flight, extra = {}) => {
+    const [d] = buildDuties([f], { ...options, ...extra })
+    return [d.extraPilots, d.facility, d.maxFdp]
+  }
+  expect(of(long, { facilityOf })).toEqual([1, 1, 960])
+  expect(of({ ...long, crew: 'CP A B\nFO C D\nPU E F' }, { facilityOf })).toEqual([0, undefined, 780])
+  expect(of({ ...long, ftl: { extraPilots: 1, facility: 3 } }, { facilityOf })).toEqual([1, 3, 840])
+  // Importierte Flüge ohne Position, der eigene Name kann doppelt stehen.
+  const imported = { ...long, id: 'pilotlog-1', crew: 'CP A B\nFO C D\nE F\nC D' }
+  expect(of(imported, { facilityOf })).toEqual([1, 1, 960])
+  expect(of(imported)).toEqual([0, undefined, 780])
+  expect(facilitiesOf(noDefaults).A339).toBe(1)
+  expect(facilitiesOf({ ...noDefaults, restFacilities: { A339: 0, B789: 2 } })).toEqual({ A339: 0, B789: 2 })
 })

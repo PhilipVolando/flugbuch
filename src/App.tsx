@@ -90,7 +90,7 @@ export function App() {
           {tab === 'flights' &&
             <FlightList flights={logbook} aircraft={aircraft} defaults={defaults} onOpen={open}
               onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
-          {tab === 'limits' && <LimitsView flights={flights} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
+          {tab === 'limits' && <LimitsView flights={flights} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' && <CrewView flights={logbook} ownName={defaults.ownName ?? ''} />}
           {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} defaults={defaults} expiries={expiries} start={morePage} />}

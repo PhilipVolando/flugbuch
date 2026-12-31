@@ -4,9 +4,9 @@ import { syncSoon } from './sync'
 import { loadAirports, toIcao } from './night'
 import { OperatorFields } from './OperatorValues'
 import { RuleInfo } from './RuleInfo'
-import { optionalFields, roles, type Defaults, type Optional, type Role } from './model'
+import { facilitiesOf, optionalFields, roles, type Aircraft, type Defaults, type Facility, type Optional, type Role } from './model'
 
-export function DefaultsView({ defaults }: { defaults: Defaults }) {
+export function DefaultsView({ defaults, aircraft }: { defaults: Defaults; aircraft: Aircraft[] }) {
   const [d, setD] = useState(defaults)
   const [saved, setSaved] = useState(false)
   const set = (patch: Partial<Defaults>) => { setD({ ...d, ...patch }); setSaved(false) }
@@ -24,6 +24,8 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
     setSaved(true)
   }
 
+  const facilities = facilitiesOf(d)
+  const types = [...new Set([...Object.keys(facilities), ...aircraft.filter(a => a.operation === 'MP' && !a.fstd).map(a => a.icaoType)])].filter(Boolean).sort()
   const hidden = d.hidden ?? []
   const toggle = (key: Optional) =>
     set({ hidden: hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key] })
@@ -56,6 +58,20 @@ export function DefaultsView({ defaults }: { defaults: Defaults }) {
       <section className="card">
         <h2 className="with-info">Duty limits<RuleInfo rule="operator" /></h2>
         <OperatorFields value={d} onChange={set} />
+      </section>
+      <section className="card">
+        <h2 className="with-info">Crew rest on board<RuleInfo rule="crew" /></h2>
+        <p className="hint">Used for the maximum FDP when more than two pilots are on the crew list.</p>
+        <div className="grid">
+          {types.map(type => <label key={type} className="field"><span>{type}</span>
+            <select value={facilities[type] ?? 0} onChange={e => set({ restFacilities: { ...d.restFacilities, [type]: Number(e.target.value) as Facility | 0 } })}>
+              <option value={0}>None</option>
+              <option value={1}>Class 1</option>
+              <option value={2}>Class 2</option>
+              <option value={3}>Class 3</option>
+            </select>
+          </label>)}
+        </div>
       </section>
       <section className="card">
         <h2>Visible fields</h2>

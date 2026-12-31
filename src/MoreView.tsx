@@ -43,7 +43,7 @@ export function MoreView({ aircraft, flights, defaults, expiries, start }: {
         <button className="back" onClick={() => go(null)}><Icon name="back" />More</button>
         {page === 'expiries' && <ExpiryView expiries={expiries} />}
         {page === 'aircraft' && <AircraftList aircraft={aircraft} flights={flights} />}
-        {page === 'defaults' && <DefaultsView defaults={defaults} />}
+        {page === 'defaults' && <DefaultsView defaults={defaults} aircraft={aircraft} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
         {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}
         {page === 'files' && <BackupView ownName={defaults.ownName ?? ''} />}

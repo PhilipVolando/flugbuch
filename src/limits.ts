@@ -1,4 +1,4 @@
-import { blockTime, type Flight, type FtlRules, type ScheduleType } from './model'
+import { blockTime, type Flight, type FtlRules, type ScheduleType, type Facility } from './model'
 import { zoneOf, type Airports } from './night'
 
 /*
@@ -32,6 +32,7 @@ export interface Duty {
   fdpEnd?: number
   maxFdp?: number
   extraPilots: 0 | 1 | 2 // aus der Crew-Liste oder von Hand
+  facility?: Facility // für diesen Dienst gewählt oder vom Flugzeugtyp
   inFlightRest: boolean // FDP mit Ruhe an Bord verlängert
   discretionMax?: number // höchste FDP mit Kommandantenentscheidung
   acclimatised?: 'B' | 'D' | 'X'
@@ -42,7 +43,7 @@ export interface Duty {
   actualRest?: number // Ruhe bis zum nächsten Dienst
 }
 
-export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; scheduleType?: ScheduleType; airports?: Airports; now?: number }
+export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; scheduleType?: ScheduleType; airports?: Airports; now?: number; facilityOf?: (f: Flight) => Facility | undefined }
 
 const isStandby = (d: Pick<Duty, 'kind'>) => d.kind === 'standby' || d.kind === 'airport'
 
@@ -171,10 +172,17 @@ export const discretion = (augmented: boolean) => augmented ? 180 : 120
 
 export const rulesOf = (d: Duty): FtlRules => d.flights[0]?.ftl ?? {}
 
-/** Zusätzliche Piloten laut Crew-Liste. */
-function extraPilots(flights: Flight[]): 0 | 1 | 2 {
-  const count = Math.max(0, ...flights.map(f =>
-    (f.crew ?? '').split('\n').filter(l => /^(CP|FO|SO|SF|CR|RC|RP) /.test(l.trim())).length))
+/**
+ * Zusätzliche Piloten laut Crew-Liste. Importierte Flugbücher nennen nur Piloten, aber ohne Position. Dort zählt
+ * jeder Name, sofern das Flugzeug einen Ruheplatz hat. Sonst sind Dritte meist Ausbilder oder Beobachter.
+ */
+function extraPilots(flights: Flight[], hasFacility: boolean): 0 | 1 | 2 {
+  const count = Math.max(0, ...flights.map(f => {
+    const lines = (f.crew ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+    if (hasFacility && /^(pilotlog|table)-/.test(f.id))
+      return new Set(lines.map(l => l.replace(/^[A-Z]{2,3} /, '').toLowerCase())).size
+    return lines.filter(l => /^(CP|FO|SO|SF|CR|RC|RP) /.test(l)).length
+  }))
   return count >= 4 ? 2 : count === 3 ? 1 : 0
 }
 
@@ -192,7 +200,7 @@ export function disruptiveKind(start: number, end: number, zone: string, type: S
   if (last < 120 || (type === 'early' && last >= 1380)) return 'Late finish'
 }
 
-function addFdp(duties: Duty[], { homeBase, airports, scheduleType = 'early' }: DutyOptions) {
+function addFdp(duties: Duty[], { homeBase, airports, scheduleType = 'early', facilityOf }: DutyOptions) {
   let zone = zoneOf(homeBase, airports)
   let unknown = false // Akklimatisierung nach dem letzten Flug unbekannt, dann gibt es keine Referenzzeit
   const mark = (duty: Duty) => {
@@ -224,10 +232,11 @@ function addFdp(duties: Duty[], { homeBase, airports, scheduleType = 'early' }: 
     duty.reportLocal = clock(state === 'X' || state === 'D' ? local : zone)
     const basic = state === 'X' ? maxFdpUnknown(sectors) : maxFdpAcclimatised(duty.reportLocal, sectors)
     const rules = rulesOf(duty)
-    duty.extraPilots = duty.flights[0].ftl ? rules.extraPilots ?? 0 : extraPilots(duty.flights)
+    duty.extraPilots = duty.flights[0].ftl ? rules.extraPilots ?? 0 : extraPilots(duty.flights, Boolean(facilityOf?.(duty.flights[0])))
+    duty.facility = duty.extraPilots ? rules.facility ?? facilityOf?.(duty.flights[0]) : undefined
     const longest = Math.max(...duty.flights.map(f => blockTime(f.off, f.on) ?? 0))
-    const extended = duty.extraPilots && rules.facility
-      ? maxFdpInFlightRest(duty.extraPilots, rules.facility, sectors, longest) : undefined
+    const extended = duty.extraPilots && duty.facility
+      ? maxFdpInFlightRest(duty.extraPilots, duty.facility, sectors, longest) : undefined
     duty.inFlightRest = extended !== undefined && extended > basic
     duty.maxFdp = afterStandby(duty.inFlightRest ? extended! : basic, duty.calledFrom, duty.inFlightRest)
     duty.discretionMax = duty.maxFdp + discretion(duty.extraPilots > 0)

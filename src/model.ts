@@ -18,7 +18,7 @@ export type DutyType = (typeof dutyTypes)[number][0]
 /** Ergänzungen zu den Dienstzeitgrenzen, die nicht aus den Zeiten hervorgehen. */
 export interface FtlRules {
   extraPilots?: 1 | 2 // zusätzliche Flugbesatzung
-  facility?: 1 | 2 | 3 // Klasse des Ruheplatzes nach CS FTL.1.205 (c)
+  facility?: Facility // Klasse des Ruheplatzes, sonst gilt die des Flugzeugtyps
   extendedFdp?: boolean // Kommandantenentscheidung: längere FDP
   reducedRest?: boolean // Kommandantenentscheidung: kürzere Ruhe danach
 }
@@ -119,7 +119,13 @@ export interface Defaults extends Synced {
   reportBefore?: number // Check-in vor dem Off-Block, wenn beim Flug keiner steht
   travelTime?: number // Weg vom Flughafen zur Unterkunft auswärts
   scheduleType?: ScheduleType // legt die Behörde des Betreibers fest
+  restFacilities?: Record<string, Facility | 0> // Ruheplatz für Piloten je ICAO-Typ, 0 bedeutet keiner
 }
+
+/** Klasse des Ruheplatzes nach CS FTL.1.205 (c). */
+export type Facility = 1 | 2 | 3
+const presetFacilities: Record<string, Facility | 0> = { A339: 1 }
+export const facilitiesOf = (d: Defaults): Record<string, Facility | 0> => ({ ...presetFacilities, ...d.restFacilities })
 
 /** Annahmen, bis eigene Werte eingetragen oder diese bestätigt sind. 30 min Weg ist die Schwelle aus GM1 ORO.FTL.235 (b). */
 export interface OperatorValues { reportBefore: number; postFlight: number; travelTime: number; scheduleType: ScheduleType }
