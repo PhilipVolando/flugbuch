@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, deleteFlight, deleteSignature, saveExpiry, saveSignature, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
@@ -31,7 +31,6 @@ const Field = ({ label, children }: { label: string; children: ReactNode }) =>
 function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   return (
     <div className="stepper" role="group" aria-label={label}>
-      <span>{label}</span>
       <button type="button" aria-label={`${label}: one less`} disabled={value <= 0} onClick={() => onChange(value - 1)}>−</button>
       <input type="number" min="0" inputMode="numeric" aria-label={label} value={value}
         onChange={e => onChange(Math.max(0, Math.trunc(Number(e.target.value))))} />
@@ -294,7 +293,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const line = (key: string, label: string, value: string, change?: (value: string) => void) => (
     <div className="field" key={key}>
       <label htmlFor={key}>{label}</label>
-      {change && <button type="button" className="link" disabled={!block} aria-label={`${label}: use total time`}
+      {change && block > 0 && toMinutes(value) !== block && <button type="button" className="link" aria-label={`${label}: use total time`}
         onClick={() => change(formatMinutes(block))}>Total</button>}
       <input id={key} value={value} placeholder="0:00" readOnly={!change} onChange={e => change?.(e.target.value)} />
     </div>
@@ -324,14 +323,14 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
 
         {errors.length > 0 && <div className="card" role="alert"><strong>Not saved yet</strong>
           <ul className="errors">{errors.map(e => <li key={e}>{e}</li>)}</ul></div>}
-        {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
+        {flight?.draft && <p className="hint">{f.kind === 'duty' ? 'From your calendar. Once saved, calendar changes no longer update this duty.' : 'From your calendar. Saving confirms the flight.'}</p>}
 
         <div className="entry">
           <div>
             <section className="ticket">
               <div className="top">
-                {f.kind === 'flight' && visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight">
-                  <input {...code} aria-label="Flight number" value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
+                {f.kind === 'flight' && visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
+                  <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
                 </Field>}
                 {f.kind === 'duty' && <Field label="Type of duty">
                   <select value={f.dutyType ?? 'ground'} onChange={e => set({ dutyType: e.target.value as DutyType })}>
@@ -342,14 +341,14 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                   <span>Date (UTC)</span>
                   <DateInput label="Date (UTC)" value={f.date} onChange={date => set({ date })} />
                 </div>
-                {f.kind !== 'duty' && <div className="field" key="aircraft">
-                  <label htmlFor="registration">{f.kind === 'fstd' ? 'Simulator' : 'Aircraft'}</label>
-                  <input {...code} id="registration" aria-label={f.kind === 'fstd' ? 'Simulator ID' : 'Registration'} list="registrations"
-                    value={registration} placeholder={f.kind === 'fstd' ? 'ID' : 'D-EABC'}
+                {f.kind !== 'duty' && <Field key="aircraft" label={f.kind === 'fstd' ? 'Simulator ID' : 'Registration'}>
+                  <input {...code} list="registrations" value={registration} placeholder={f.kind === 'fstd' ? 'ID' : 'D-EABC'}
                     onChange={e => changeRegistration(e.target.value)} onBlur={registrationDone} />
-                  <input {...code} aria-label="Type (ICAO)" value={plane.icaoType} placeholder="Type"
+                </Field>}
+                {f.kind !== 'duty' && <Field key="type" label="Type (ICAO)">
+                  <input {...code} value={plane.icaoType} placeholder="A339"
                     onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
-                </div>}
+                </Field>}
                 <datalist id="registrations">
                   {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
                 </datalist>
@@ -372,17 +371,17 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                       onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
                   </div>
                   <div className="cells three">
-                    <Field label="Report">
+                    <Field label="Report (UTC)">
                       <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
                     </Field>
-                    <Field label="Off-block">
+                    <Field label="Off-block (UTC)">
                       <TimeInput value={f.off} onChange={off => set({ off })} />
                     </Field>
-                    <Field label="On-block">
+                    <Field label="On-block (UTC)">
                       <TimeInput value={f.on} onChange={on => set({ on })} />
                     </Field>
                   </div>
-                  <p className="hint">Times in UTC{f.scheduled && `, scheduled ${f.scheduled.off} – ${f.scheduled.on}`}</p>
+                  {f.scheduled && (f.scheduled.off !== f.off || f.scheduled.on !== f.on) && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
                 </>}
                 {f.kind !== 'flight' && <div className={f.kind === 'fstd' ? 'cells three' : 'cells'}>
                   {f.kind === 'fstd' && <Field label="Session time">
@@ -399,7 +398,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                     onChange={value => { setPf(value === 'pf'); setCounted(undefined) }}
                     items={[['pf', 'PF'], ['pm', 'PM']]} />
                 </div>
-                <div className="cells">
+                <div className="cells hours">
                   {usedRoles.map(([key, label]) => duration(key, label))}
                   {(role === 'copilot' || picus) && line('picus', 'PICUS', picus, changePicus)}
                   {visible('ifr', Boolean(text.ifr)) && duration('ifr', 'IFR')}
@@ -412,14 +411,18 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
               </div>}
 
               {f.kind === 'flight' && <div className="part">
-                <div className="cells">
-                  {([['takeoffsDay', 'Take-offs day'], ['landingsDay', 'Landings day'],
-                    ['takeoffsNight', 'Take-offs night'], ['landingsNight', 'Landings night']] as const).map(([key, label]) =>
-                    <Stepper key={key} label={label} value={movements[key] ?? 0} onChange={n => setCounted({ ...movements, [key]: n })} />)}
+                <div className="moves">
+                  <span /><small>Day</small><small>Night</small>
+                  {([['Take-offs', 'takeoffsDay', 'takeoffsNight'], ['Landings', 'landingsDay', 'landingsNight']] as const).map(([label, day, night]) =>
+                    <Fragment key={label}>
+                      <span>{label}</span>
+                      <Stepper label={`${label} day`} value={movements[day] ?? 0} onChange={n => setCounted({ ...movements, [day]: n })} />
+                      <Stepper label={`${label} night`} value={movements[night] ?? 0} onChange={n => setCounted({ ...movements, [night]: n })} />
+                    </Fragment>)}
                 </div>
                 {counted && pf !== undefined
                   ? <button type="button" className="link" onClick={() => setCounted(undefined)}>Count automatically</button>
-                  : <p className={pf === undefined ? 'hint need' : 'hint'}>{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun at off-block and on-block.'}</p>}
+                  : <p className={pf === undefined ? 'hint need' : 'hint'}>{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun.'}</p>}
               </div>}
 
               {f.kind === 'fstd' && <div className="part" key="checks">
@@ -439,15 +442,17 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
             </section>
           </div>
 
-          <div>
+          <div className="side">
             {f.kind === 'flight' && <section className="card">
               <h2>Crew</h2>
-              <Field label="PIC">
-                <input aria-label="Name of PIC" value={f.picName} onChange={e => set({ picName: e.target.value })} />
-              </Field>
-              {hasSecond && <Field label={role === 'dual' ? 'Student pilot' : 'Co-pilot'}>
-                <input value={secondName} onChange={e => setSecond(e.target.value)} />
-              </Field>}
+              <div className={hasSecond ? 'cells' : undefined}>
+                <Field label="PIC">
+                  <input aria-label="Name of PIC" value={f.picName} onChange={e => set({ picName: e.target.value })} />
+                </Field>
+                {hasSecond && <Field label={role === 'dual' ? 'Student pilot' : 'Co-pilot'}>
+                  <input value={secondName} onChange={e => setSecond(e.target.value)} />
+                </Field>}
+              </div>
               {visible('crew', Boolean(shownCrew)) && <Field label="Crew (one person per line)">
                 <textarea rows={Math.max(2, shownCrew.split('\n').length)} value={shownCrew} onChange={e => setOthers(e.target.value)} />
               </Field>}

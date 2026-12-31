@@ -233,7 +233,6 @@ summary small { display: block; }
 .field + .field:not(.grid > *) { margin-top: 12px; }
 .field > span, .field > label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
 .stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
-.stepper span { flex: 1 0 100%; font-size: .85rem; color: var(--muted); }
 .stepper button { width: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--sunken); font-size: 1.3rem; }
 .stepper input { flex: 1; width: 0; padding: 0; border: 0; background: none; text-align: center; font-size: 1.15rem; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
@@ -255,6 +254,12 @@ input::-webkit-date-and-time-value { text-align: left; }
 .form [role=alert] { margin-bottom: 16px; border-color: var(--danger); }
 .form [role=alert] .errors { margin: 6px 0 0; }
 .entry { display: grid; gap: 12px; }
+@media (max-width: 699px) { 
+  .entry { margin: 0 -6px; }
+  .form > form > .hint { margin: 0 0 10px; font-size: .9rem; }
+  .cells.three .field > span { font-size: .78rem; white-space: nowrap; }
+  .ticket .top .field:has(select), .ticket .top .field:has(.date):first-child { grid-column: 1 / -1; }
+}
 .entry > div { min-width: 0; }
 /* Felder ohne Kasten: Beschriftung oben, Wert über einer Linie. */
 .entry .field input, .entry .field select, .entry .field textarea, .entry .date .value {
@@ -267,11 +272,10 @@ input::-webkit-date-and-time-value { text-align: left; }
 /* Bordkarte */
 .ticket { background: var(--card); border-radius: 24px; box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgb(40 20 60 / .08); }
 .ticket .top {
-  position: relative; display: flex; gap: 16px; padding: 14px 18px 12px;
+  position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 12px 16px 14px;
   border-radius: 24px 24px 0 0; background: linear-gradient(120deg, #c51f5d, #8d1c5c); color: #fff;
 }
-.ticket .top .field { flex: 1; margin: 0; }
-.ticket .top .field:has(.date) { flex: none; }
+.ticket .top .field { margin: 0; }
 .ticket .top .field > span, .ticket .top .field > label { color: #ffe0ea; margin: 0; }
 .entry .top .field :is(input, select, .value) { border-color: rgb(255 255 255 / .35); color: #fff; }
 .entry .top .field :is(input, select, .value):focus { border-color: #fff; }
@@ -280,7 +284,7 @@ input::-webkit-date-and-time-value { text-align: left; }
 .ticket .top .value .icon { color: inherit; }
 .ticket .top .date { position: static; }
 .ticket .top .calendar { left: 0; right: 0; margin: auto; color: var(--text); }
-.part { position: relative; padding: 18px; }
+.part { position: relative; padding: 14px 16px; }
 .part + .part { border-top: 2px dashed var(--line); }
 .part + .part::before, .part + .part::after {
   content: ''; position: absolute; top: -11px; left: -1px; width: 11px; height: 20px; border-radius: 0 10px 10px 0;
@@ -290,7 +294,7 @@ input::-webkit-date-and-time-value { text-align: left; }
 .part > .hint { margin: 10px 0 0; font-size: .85rem; }
 .part > .hint:first-child { margin: 0 0 12px; }
 .part > .field { margin-bottom: 14px; }
-.part > .link { margin: 10px 0 0; }
+.part > .link { min-height: 32px; margin: 6px 0 -6px; font-size: .9rem; }
 .part > :last-child { margin-bottom: 0; }
 .need { color: var(--danger); font-weight: 600; }
 .leg { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
@@ -304,8 +308,19 @@ input::-webkit-date-and-time-value { text-align: left; }
 .cells > * { margin: 0 !important; }
 .cells .field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
 .cells .field input { font-size: 1.15rem; }
-.cells .link { min-height: 0; margin: 0; font-size: .85rem; position: relative; }
-.cells .link::after { content: ''; position: absolute; inset: -10px -8px; }
+.cells .field { position: relative; }
+.cells .link { position: absolute; right: 0; bottom: 12px; min-height: 0; margin: 0; font-size: .8rem; }
+.cells .link::after { content: ''; position: absolute; inset: -12px -4px; }
+.cells.hours { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.cells.hours label { font-size: .78rem; white-space: nowrap; }
+.moves { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px 20px; align-items: center; }
+.moves small { text-align: center; }
+/* Crew, Unterschrift und Bemerkungen */
+.side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.side > * { grid-column: 1 / -1; margin: 0 !important; }
+.side > .card { padding: 14px 16px; }
+.side .cells + .field { margin-top: 14px; }
+.side > .card:not(:has(.cells, .field, .signature), :only-child) { grid-column: span 1; }
 .chips { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
 .chips .segments { margin: 0; padding: 0; gap: 6px; background: none; flex-wrap: wrap; }
 .chips .segments button { flex: none; padding: 6px 14px; border-radius: 99px; background: var(--sunken); color: var(--text); font-weight: 600; }
@@ -337,7 +352,9 @@ input::-webkit-date-and-time-value { text-align: left; }
   .entry { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .part { padding: 22px 28px; }
   .ticket .top { padding: 18px 28px 14px; }
-  .part .cells:not(.three) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cells.hours { gap: 20px; }
+  .cells.hours label { font-size: .85rem; }
+  .ticket .top { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .leg input { font-size: 2.4rem; }
   nav {
     inset: 0 auto 0 0; width: 208px; flex-direction: column; gap: 4px; padding: 24px 12px;
