@@ -411,3 +411,8 @@ h2.with-info, h3.with-info { display: flex; }
 }
 .card h2.with-info { gap: 0; }
 .card h2 .info span { margin: 0; }
+
+/* Vorschlag von FlightAware */
+.actual { margin-top: 10px; font-size: .9rem; }
+.actual p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.actual .link { min-height: 32px; margin: 0; font-size: .9rem; }

@@ -110,3 +110,14 @@ test('Unterschriften liegen in eigener Datei und werden nur bei Änderung gelade
   await sync()
   expect((await db.signatures.get('a'))?.png).toBe('AAAA')
 })
+
+test('Gelandeter Entwurf fordert Zeiten an, nur mit Flugnummer und Datum', async () => {
+  const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
+  await saveFlight({ ...flight, date, flightNumber: 'XX100', off: '08:00', on: '10:00', crew: 'CP Erika Muster', draft: { registration: '', type: '' } })
+  await sync()
+  expect(Object.keys(JSON.parse(files['flugzeiten-anfrage.json'].text))).toEqual([`XX100 ${date}`])
+  expect(files['flugzeiten-anfrage.json'].text).not.toContain('Muster')
+  const before = puts
+  await sync()
+  expect(puts).toBe(before)
+})

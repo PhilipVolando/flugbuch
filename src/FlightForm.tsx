@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, deleteFlight, deleteSignature, saveExpiry, saveSignature, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
+import { ActualTimes } from './TimesFromFlightAware'
 import { SignatureField, type NewSignature } from './SignatureField'
 import { CheckUpdates } from './CheckUpdates'
 import { checkKinds, proposeUpdates, type Check, type Update } from './checks'
@@ -202,6 +203,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     }
   }
 
+  // Eine übernommene Kennung wird wie eine eingetippte nachgeschlagen.
+  const [aircraftFrom, setAircraftFrom] = useState('')
+  useEffect(() => { if (aircraftFrom) void registrationDone() }, [aircraftFrom])
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (saving) return
@@ -382,6 +387,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                     </Field>
                   </div>
                   {f.scheduled && (f.scheduled.off !== f.off || f.scheduled.on !== f.on) && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
+                  <ActualTimes flight={{ ...f, dep: toIcao(f.dep, airports) }} registration={registration}
+                    onUse={({ off, on }) => set({ off, on })}
+                    onRegistration={value => { changeRegistration(value); setAircraftFrom(value) }} />
                 </>}
                 {f.kind !== 'flight' && <div className={f.kind === 'fstd' ? 'cells three' : 'cells'}>
                   {f.kind === 'fstd' && <Field label="Session time">

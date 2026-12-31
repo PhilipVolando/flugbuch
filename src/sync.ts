@@ -1,3 +1,4 @@
+import { addRequests, dueRequests, type Requests, type Result, type Results } from './actualTimes'
 import { checkSignatures, createBackup, mergeBackup, mergeSignatures, parseBackup } from './backup'
 import { importCalendar } from './calendar'
 import { db } from './db'
@@ -10,6 +11,8 @@ const DATA = 'flugbuch.json'
 const SIGNATURES = 'signatures.json'
 const CALENDAR = 'kalender.ics'
 const CALENDAR_URL = 'kalender-url.txt'
+const TIMES = 'flugzeiten.json'
+const TIMES_REQUEST = 'flugzeiten-anfrage.json'
 
 class HttpError extends Error {
   constructor(public status: number) { super(`GitHub returned error ${status}.`) }
@@ -72,6 +75,56 @@ export async function saveCalendarUrl(input: string) {
   }
   // Der Abruf bei GitHub dauert etwa eine Minute.
   for (const seconds of [45, 90, 180]) setTimeout(() => void sync(), seconds * 1000)
+}
+
+const readJson = async <T>(repo: string, token: string, file: string) => {
+  const found = await read(repo, token, file)
+  return { sha: found?.sha, value: (found ? JSON.parse(found.text) : {}) as T }
+}
+
+/** Zeiten von FlightAware, die der Abruf im privaten Repository abgelegt hat. Ohne Verbindung keine. */
+export async function readActualTimes(): Promise<Results> {
+  const c = await db.connection.get('github')
+  return c ? (await readJson<Results>(c.repo, c.token, TIMES)).value : {}
+}
+
+/** Fordert die Zeiten eines Flugs an und wartet auf das Ergebnis. Der Abruf läuft bei GitHub, weil der Schlüssel dort liegt. */
+export async function requestActualTimes(key: string, signal: AbortSignal): Promise<Result> {
+  const c = await db.connection.get('github')
+  if (!c) throw new Error('Please connect sync first.')
+  try {
+    let asked = ''
+    for (let attempt = 1; !asked; attempt++) {
+      const old = await readJson<Requests>(c.repo, c.token, TIMES_REQUEST)
+      const next = addRequests(old.value, [key], Date.now())
+      try {
+        await write(c.repo, c.token, TIMES_REQUEST, JSON.stringify(next, null, 1), old.sha)
+        asked = next[key]
+      } catch (e) {
+        if (!isConflict(e) || attempt >= 4) throw e
+      }
+    }
+    for (let i = 0; i < 24 && !signal.aborted; i++) {
+      await new Promise(done => setTimeout(done, 5000))
+      const result = (await readActualTimes())[key]
+      if (result?.asked === asked) return result
+    }
+  } catch (e) {
+    throw new Error(e instanceof HttpError ? e.message : 'GitHub cannot be reached right now.')
+  }
+  throw new Error('No answer yet. Please open this entry again in a few minutes.')
+}
+
+/** Fordert Zeiten für gelandete, noch unbestätigte Flüge an. Ein Fehler hier darf den Abgleich nicht aufhalten. */
+async function requestDue(repo: string, token: string) {
+  try {
+    const flights = await db.flights.toArray()
+    if (!dueRequests(flights, {}, {}, Date.now()).length) return
+    const results = await readJson<Results>(repo, token, TIMES)
+    const requests = await readJson<Requests>(repo, token, TIMES_REQUEST)
+    const keys = dueRequests(flights, results.value, requests.value, Date.now())
+    if (keys.length) await write(repo, token, TIMES_REQUEST, JSON.stringify(addRequests(requests.value, keys, Date.now()), null, 1), requests.sha)
+  } catch { /* der nächste Abgleich versucht es wieder */ }
 }
 
 /** Prüft beim Verbinden, dass das Repository erreichbar und wirklich privat ist. */
@@ -142,6 +195,7 @@ async function syncOnce() {
       }
     }
     await syncSignatures(c.repo, c.token, c.signatureSha)
+    await requestDue(c.repo, c.token)
     await db.connection.update('github', { lastSync: new Date().toISOString(), error: '' })
     return
   }

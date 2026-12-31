@@ -1,0 +1,48 @@
+import { expect, test } from 'vitest'
+import { addRequests, dueRequests, matching, requestKey, withinReach, type Actual, type Result } from '../src/actualTimes'
+import { emptyFlight, type Flight } from '../src/model'
+
+const now = Date.parse('2026-03-10T12:00:00Z')
+const flight = (extra: Partial<Flight> = {}): Flight => ({ ...emptyFlight(), flightNumber: 'XX100', dep: 'XAAA', arr: 'XBBB',
+  date: '2026-03-09', off: '22:00', on: '06:00', scheduled: { off: '22:00', on: '06:00' }, draft: { registration: '', type: '' }, ...extra })
+const actual = (extra: Partial<Actual> = {}): Actual => ({ dep: 'XAAA', arr: 'XBBB', registration: '', off: '2026-03-09T22:04:00Z',
+  on: '2026-03-10T06:11:00Z', scheduledOff: '', scheduledOn: '', diverted: false, cancelled: false, ...extra })
+const result = (...flights: Actual[]): Result => ({ asked: '', flights })
+const key = 'XX100 2026-03-09'
+
+test('Schlüssel nur aus gültiger Flugnummer und Datum', () => {
+  expect(requestKey({ flightNumber: ' xx 100', date: '2026-03-09' })).toBe(key)
+  expect(requestKey({ flightNumber: '', date: '2026-03-09' })).toBeNull()
+  expect(requestKey({ flightNumber: 'XX100/../a', date: '2026-03-09' })).toBeNull()
+  expect(requestKey({ flightNumber: 'XX100', date: '' })).toBeNull()
+})
+
+test('Zeitraum: heute bis 9 Tage zurück', () => {
+  expect(['2026-03-11', '2026-03-10', '2026-03-01', '2026-02-28'].map(d => withinReach(d, now))).toEqual([false, true, true, false])
+})
+
+test('Angefragt werden nur gelandete, unbestätigte Flüge', () => {
+  expect(dueRequests([flight()], {}, {}, now)).toEqual([key])
+  expect(dueRequests([flight()], {}, {}, Date.parse('2026-03-10T06:20:00Z'))).toEqual([])
+  expect(dueRequests([flight({ draft: undefined }), flight({ deleted: true }), flight({ kind: 'duty' }), flight({ flightNumber: '' })], {}, {}, now)).toEqual([])
+})
+
+test('Keine neue Anfrage bei vollständigem Ergebnis, sonst erst nach 6 Stunden', () => {
+  expect(dueRequests([flight()], { [key]: result(actual()) }, {}, now)).toEqual([])
+  const partial = { [key]: result(actual({ on: '' })) }
+  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T07:00:00Z' }, now)).toEqual([])
+  expect(dueRequests([flight()], partial, { [key]: '2026-03-10T05:00:00Z' }, now)).toEqual([key])
+})
+
+test('Alte Anfragen fallen weg', () => {
+  expect(addRequests({ 'XX1 2026-01-01': 'a', 'XX2 2026-03-08': 'b' }, [key], now))
+    .toEqual({ 'XX2 2026-03-08': 'b', [key]: '2026-03-10T12:00:00.000Z' })
+})
+
+test('Bei mehreren Strecken zählt der Abflugort', () => {
+  const r = result(actual({ dep: 'XCCC' }), actual())
+  expect(matching(r, 'XAAA')?.dep).toBe('XAAA')
+  expect(matching(r, 'XDDD')).toBeUndefined()
+  expect(matching(r, '')).toBeUndefined()
+  expect(matching(result(actual()), '')?.dep).toBe('XAAA')
+})
