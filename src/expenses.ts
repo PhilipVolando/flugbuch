@@ -1,9 +1,14 @@
 import { endOf, type Flight, type Synced } from './model'
 
 /** Alle Beträge in Cent, alle Entfernungen in vollen Kilometern für die einfache Strecke. */
-export const travelModes = [['flight', 'Flight'], ['public', 'Train or public transport'], ['car', 'Own car'], ['none', 'No travel']] as const
+export const travelModes = [['flight', 'Flight'], ['public', 'Train or public transport'], ['car', 'Own car'], ['shared', 'Taxi or car sharing'], ['none', 'No travel']] as const
 export type TravelMode = (typeof travelModes)[number][0]
-export interface Leg { mode: TravelMode; cost: number }
+/** Weg vor oder nach dem Flug: Wohnung bis Abflughafen oder Zielflughafen bis Arbeitsort. */
+export const wayModes = [['public', 'Public transport'], ['car', 'Own car'], ['shared', 'Taxi or car sharing']] as const
+export type WayMode = (typeof wayModes)[number][0]
+export interface Way { mode: WayMode; cost: number; km?: number }
+/** `access` und `onward` gibt es nur bei Flügen. Ohne `access` gilt der Weg zum Flughafen aus den Einstellungen, ohne `onward` sind es 0 km. */
+export interface Leg { mode: TravelMode; cost: number; access?: Way; onward?: Way }
 
 /** Dienst an der Home Base, Dienst an einem anderen Ort oder Bewerbung. Davon hängt ab, wie der Weg zählt. */
 export const purposes = [
@@ -22,6 +27,7 @@ export interface Trip extends Synced {
   km?: number // nur wenn anders als in den Einstellungen, 0 rechnet mit dem Ticket; bei anderem Dienstort mit dem Auto nötig
   hotel: number
   other: number
+  meals?: number // Verpflegungspauschale, soweit nicht steuerfrei erstattet
   note: string
 }
 
@@ -45,8 +51,19 @@ export interface TravelSettings extends Synced {
   mode: TravelMode
   km?: number // Wohnung bis Home Base
   airportKm?: number // Wohnung bis Abflughafen
+  airportMode?: WayMode // ohne Angabe Bahn und ÖPNV
 }
-export type Expense = Trip | Cost | TravelSettings
+
+/** Zeitkarte wie das Deutschlandticket, Beträge je Monat. */
+export interface Pass extends Synced {
+  kind: 'pass'
+  title: string
+  from: string // YYYY-MM
+  to: string
+  price: number
+  refund: number // steuerfreier Zuschuss des Arbeitgebers
+}
+export type Expense = Trip | Cost | Pass | TravelSettings
 
 export const noSettings: TravelSettings = { id: 'settings', updatedAt: '', kind: 'settings', mode: 'car' }
 export const emptyTrip = (s: TravelSettings, date: string): Trip => ({
@@ -55,6 +72,24 @@ export const emptyTrip = (s: TravelSettings, date: string): Trip => ({
 })
 export const emptyCost = (date: string): Cost =>
   ({ id: crypto.randomUUID(), updatedAt: '', kind: 'cost', date, category: 'uniform', amount: 0, note: '' })
+
+export const emptyPass = (year: number): Pass =>
+  ({ id: crypto.randomUUID(), updatedAt: '', kind: 'pass', title: 'Deutschlandticket', from: `${year}-01`, to: `${year}-12`, price: 0, refund: 0 })
+
+export const accessOf = (leg: Leg, s: TravelSettings): Way => ({ mode: s.airportMode ?? 'public', cost: 0, ...leg.access, km: s.airportKm })
+
+/** Was für den Weg bezahlt wurde und zählen kann. Zur Home Base zählen Taxi und Carsharing nicht, eigenes Auto nie nach Belegen. */
+export function legCost(leg: Leg, purpose: Purpose): number {
+  const counts = (mode: TravelMode) => mode === 'flight' || mode === 'public' || (mode === 'shared' && purpose !== 'base')
+  const ways = leg.mode === 'flight' ? [leg.access, leg.onward] : []
+  return ways.reduce((sum, w) => sum + (w && counts(w.mode) ? w.cost : 0), counts(leg.mode) ? leg.cost : 0)
+}
+
+/** Verpflegungspauschale im Inland, § 9 Abs. 4a EStG: 14 € am An- und Abreisetag oder an einem Tag über 8 Stunden, sonst 28 €. */
+export const germanMeals = (from: string, to: string) => {
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
+  return days === 1 ? 1400 : 2800 + (days - 2) * 2800
+}
 
 /** Arbeitnehmer-Pauschbetrag, § 9a Satz 1 Nr. 1 EStG. */
 export const ALLOWANCE = 123_000
@@ -65,17 +100,20 @@ const PUBLIC_CAP = 450_000
 export const distanceAllowance = (km: number, year: number) =>
   year >= 2026 ? km * 38 : Math.min(km, 20) * 30 + Math.max(km - 20, 0) * 38
 
-export interface YearTotal { travel: number; hotel: number; costs: number; applications: number; total: number; above: number; missingKm: number }
+export interface YearTotal { travel: number; hotel: number; costs: number; applications: number; total: number; above: number; missingKm: number
+  publicDistance: number; publicTickets: number }
 
 /**
  * Werbungskosten eines Jahres. Hinweg und Übernachtung zählen im Jahr des ersten Tages, der Rückweg in dem des letzten.
  * Zur Home Base (BMF-Schreiben vom 18.11.2021): Entfernungspauschale, je Weg zur Hälfte (Rz. 15). Flug mit den tatsächlichen Kosten,
- * dazu die Pauschale bis zum Abflughafen (Rz. 4). Bahn und ÖPNV höchstens 4.500 €, höhere Ticketkosten im Jahr gehen vor (Rz. 2, 10).
+ * dazu die Pauschale für die Wege zu und von den Flughäfen (Rz. 4). Bahn und ÖPNV höchstens 4.500 €, höhere Ticketkosten im Jahr
+ * samt Zeitkarten gehen vor (Rz. 2, 10). Zuschüsse des Arbeitgebers mindern beides (§ 3 Nr. 15 EStG).
+ * Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
  * An einen anderen Dienstort: tatsächliche Kosten, eigenes Auto 0,30 € je gefahrenem Kilometer.
  */
 export function yearTotal(expenses: Expense[], settings: TravelSettings, year: number): YearTotal {
   const inYear = (date: string) => date.startsWith(`${year}-`)
-  let direct = 0, publicKm = 0, publicCost = 0, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
+  let direct = 0, publicKm = 0, publicCost = 0, usesPublic = false, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
   for (const e of expenses) {
     if (e.deleted) continue
     if (e.kind === 'cost' && inYear(e.date)) {
@@ -86,30 +124,44 @@ export function yearTotal(expenses: Expense[], settings: TravelSettings, year: n
     if (e.kind !== 'trip') continue
     for (const [leg, date] of [[e.there, e.from], [e.back, e.to]] as const) {
       if (!inYear(date) || leg.mode === 'none') continue
+      const flight = leg.mode === 'flight'
+      const ways: Way[] = flight ? [accessOf(leg, settings), ...(leg.onward ? [leg.onward] : [])] : [{ mode: leg.mode as WayMode, cost: leg.cost, km: e.purpose === 'base' ? e.km ?? settings.km : e.km }]
       if (e.purpose === 'base') {
-        const km = e.km ?? settings.km
-        const half = distanceAllowance(km ?? 0, year) / 2
-        if (leg.mode === 'flight') direct += leg.cost + distanceAllowance(settings.airportKm ?? 0, year) / 2
-        else if (leg.mode === 'car') direct += half
-        else if (km) { publicKm += half; publicCost += leg.cost }
-        else direct += leg.cost
-        if (km === undefined && leg.mode !== 'flight') missingKm++
+        if (flight) direct += leg.cost
+        let before = 0
+        for (const { mode, cost, km } of ways) {
+          const half = (distanceAllowance(before + (km ?? 0), year) - distanceAllowance(before, year)) / 2
+          before += km ?? 0
+          if (mode !== 'public') direct += half
+          else if (km || flight) { publicKm += half; publicCost += cost; usesPublic = true }
+          else direct += cost
+          if (km === undefined && !flight) missingKm++
+        }
       } else {
-        const value = leg.mode === 'car' ? (e.km ?? 0) * 30 : leg.cost
+        const value = legCost(leg, e.purpose) + ways.reduce((sum, w) => sum + (w.mode === 'car' ? (w.km ?? 0) * 30 : 0), 0)
         if (leg.mode === 'car' && !e.km) missingKm++
         if (e.purpose === 'application') applications += value
         else direct += value
       }
     }
     if (!inYear(e.from)) continue
-    if (e.purpose === 'application') applications += e.hotel + e.other
-    else { hotel += e.hotel; costs += e.other }
+    if (e.purpose === 'application') applications += e.hotel + e.other + (e.meals ?? 0)
+    else { hotel += e.hotel; costs += e.other + (e.meals ?? 0) }
   }
-  const travel = Math.round(direct + Math.max(Math.min(publicKm, PUBLIC_CAP), publicCost))
+  // Zeitkarten zählen nur, wenn damit in diesem Jahr auch zur Home Base gefahren wurde.
+  let refund = 0
+  for (const e of expenses) {
+    if (e.deleted || e.kind !== 'pass' || !usesPublic) continue
+    const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(m => m >= e.from && m <= e.to).length
+    publicCost += months * e.price
+    refund += months * e.refund
+  }
+  const publicDistance = Math.round(Math.min(publicKm, PUBLIC_CAP))
+  const travel = Math.round(direct + Math.max(0, Math.max(publicDistance, publicCost) - refund))
   const withoutUnion = travel + hotel + costs + applications
   // Gewerkschaftsbeiträge zählen seit 2026 neben dem Pauschbetrag (§ 9a Satz 3 EStG).
   const above = year >= 2026 ? Math.max(0, withoutUnion - ALLOWANCE) + union : Math.max(0, withoutUnion + union - ALLOWANCE)
-  return { travel, hotel, costs: costs + union, applications, total: withoutUnion + union, above, missingKm }
+  return { travel, hotel, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, publicDistance, publicTickets: publicCost }
 }
 
 export interface Tour { from: string; to: string; title: string; purpose: Purpose }

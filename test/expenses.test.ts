@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { createFullBackup, mergeExpenses, parseBackup } from '../src/backup'
 import { db, saveExpense } from '../src/db'
-import { emptyCost, emptyTrip, noSettings, openTours, toCents, toursOf, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
+import { emptyCost, emptyPass, emptyTrip, germanMeals, legCost, noSettings, openTours, toCents, toursOf, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
 import { emptyFlight, type Flight } from '../src/model'
 import { connect, sync } from '../src/sync'
 
@@ -25,6 +25,41 @@ test('Bahn: Pauschale bis 4.500 €, höhere Tickets im Jahr gehen vor', () => {
 test('Flug: Tickets und der Weg zum Flughafen, gemischt mit Bahn je zur Hälfte', () => {
   expect(yearTotal([trip(legs('flight', 6000))], { ...settings, airportKm: 10 }, 2026).travel).toBe(12_380)
   expect(yearTotal([trip({ there: { mode: 'public', cost: 500 }, back: { mode: 'flight', cost: 6000 } })], settings, 2026).travel).toBe(7900)
+})
+
+test('Zubringer mit ÖPNV und Zeitkarte: im Jahr zählt der höhere Wert, Zuschuss mindert ihn', () => {
+  const s: TravelSettings = { ...settings, airportKm: 8 }
+  const flights = Array.from({ length: 140 }, () => trip(legs('flight', 6000)))
+  const pass = { ...emptyPass(2026), price: 6300 }
+  expect(yearTotal(flights, s, 2026).travel).toBe(140 * 12_000 + 42_560)
+  expect(yearTotal([...flights, pass], s, 2026)).toMatchObject({ travel: 140 * 12_000 + 75_600, publicDistance: 42_560, publicTickets: 75_600 })
+  expect(yearTotal([...flights, { ...pass, from: '2026-11', refund: 1000 }], s, 2026).travel).toBe(140 * 12_000 + 42_560 - 2000)
+  // Die Bahnfahrt zur Home Base gehört in denselben Vergleich, eine Karte ohne jede Fahrt zählt nicht.
+  expect(yearTotal([trip(legs('public', 1000)), pass], s, 2026).travel).toBe(77_600)
+  expect(yearTotal([trip(), pass], s, 2026).travel).toBe(3800)
+})
+
+test('Taxi und Carsharing: zur Home Base nur die Entfernung, sonst die Rechnung', () => {
+  const s: TravelSettings = { ...settings, airportKm: 8 }
+  const shared = { mode: 'flight' as const, cost: 6000, access: { mode: 'shared' as const, cost: 1500 } }
+  const pass = { ...emptyPass(2026), price: 6300 }
+  expect(yearTotal([trip({ there: shared, back: { mode: 'flight', cost: 6000 } }), pass], s, 2026).travel).toBe(12_000 + 152 + 75_600)
+  expect(yearTotal([trip({ there: shared, back: shared, purpose: 'away' })], s, 2026).travel).toBe(15_000)
+  expect(yearTotal([trip(legs('shared', 9000))], s, 2026).travel).toBe(3800)
+  expect([legCost(shared, 'base'), legCost(shared, 'away')]).toEqual([6000, 7500])
+})
+
+test('Weiterfahrt vom Zielflughafen zählt mit, bis 2025 gemeinsam für die ersten 20 km', () => {
+  const there = { mode: 'flight' as const, cost: 0, onward: { mode: 'car' as const, cost: 0, km: 12 } }
+  const s: TravelSettings = { ...settings, airportKm: 15, airportMode: 'car' }
+  expect(yearTotal([trip({ there, back: there })], s, 2026).travel).toBe(27 * 38)
+  expect(yearTotal([trip({ there, back: there, from: '2025-03-01', to: '2025-03-02' })], s, 2025).travel).toBe(20 * 30 + 7 * 38)
+  expect(yearTotal([trip({ there, back: there, purpose: 'away' })], s, 2026).travel).toBe(2 * 27 * 30)
+})
+
+test('Verpflegungspauschale im Inland', () => {
+  expect([germanMeals('2026-03-01', '2026-03-01'), germanMeals('2026-03-01', '2026-03-02'), germanMeals('2026-03-28', '2026-03-30')]).toEqual([1400, 2800, 5600])
+  expect(yearTotal([trip({ purpose: 'away', ...legs('none'), meals: 5600 })], settings, 2026)).toMatchObject({ costs: 5600, total: 5600 })
 })
 
 test('Fehlende Entfernung wird gemeldet, Bahn zählt dann mit dem Ticket', () => {
@@ -84,6 +119,7 @@ test('Kosten kommen über eine eigene Datei auf das zweite Gerät und in die Sic
   })
   await connect('me/data', 'key')
   await saveExpense({ ...trip(), id: 't' })
+  await saveExpense({ ...emptyPass(2026), id: 'p' })
   await sync()
   await sync()
   expect(files['flugbuch.json'].text).not.toContain('expenses')
@@ -95,6 +131,7 @@ test('Kosten kommen über eine eigene Datei auf das zweite Gerät und in die Sic
   await connect('me/data', 'key')
   await sync()
   expect((await db.expenses.get('t'))?.kind).toBe('trip')
+  expect((await db.expenses.get('p'))?.kind).toBe('pass')
   await db.expenses.clear()
-  expect(await mergeExpenses(backup.expenses ?? [])).toBe(1)
+  expect(await mergeExpenses(backup.expenses ?? [])).toBe(2)
 })

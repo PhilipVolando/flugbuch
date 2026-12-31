@@ -3,8 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
 import {
-  ALLOWANCE, categories, emptyCost, emptyTrip, inputMoney, noSettings, openTours, purposes, showMoney, toCents, toursOf, travelModes, yearTotal,
-  type Cost, type Expense, type Leg, type TravelMode, type TravelSettings, type Trip,
+  ALLOWANCE, accessOf, categories, emptyCost, emptyPass, emptyTrip, germanMeals, inputMoney, legCost, noSettings, openTours, purposes, showMoney, toCents, toursOf, travelModes,
+  wayModes, yearTotal, type Cost, type Expense, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
 import { showDate, type Flight } from './model'
@@ -49,6 +49,39 @@ function Mode({ label, value, none, onChange }: { label: string; value: TravelMo
   )
 }
 
+function WaySelect({ label, value, none, onChange }: { label: string; value?: WayMode; none?: boolean; onChange: (m?: WayMode) => void }) {
+  return (
+    <label className="field"><span>{label}</span>
+      <select value={value ?? ''} onChange={e => onChange((e.target.value || undefined) as WayMode | undefined)}>
+        {none && <option value="">None, 0 km</option>}
+        {wayModes.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** Weg zur oder von der Arbeit. Beim Flug kommen der Weg zum Flughafen und die Weiterfahrt dazu. */
+function LegFields({ leg, back, base, settings, onChange }: { leg: Leg; back?: boolean; base: boolean; settings: TravelSettings; onChange: (change: Partial<Leg>) => void }) {
+  const access = accessOf(leg, settings)
+  const paid = (mode: TravelMode) => mode === 'flight' || mode === 'public' || (mode === 'shared' && !base)
+  const { onward } = leg
+  const setAccess = (change: Partial<Way>) => onChange({ access: { mode: access.mode, cost: access.cost, ...change } })
+  return (
+    <>
+      <Mode label={back ? 'Way back' : 'Way there'} none value={leg.mode} onChange={mode => onChange({ mode })} />
+      {paid(leg.mode) && <Money label={leg.mode === 'shared' ? 'Cost (€)' : back ? 'Ticket back (€)' : 'Ticket there (€)'} value={leg.cost} onChange={cost => onChange({ cost })} />}
+      {leg.mode === 'flight' && <>
+        <WaySelect label={back ? 'Airport to home by' : 'Home to airport by'} value={access.mode} onChange={mode => setAccess({ mode })} />
+        {paid(access.mode) && <Money label="Single ticket or bill (€)" value={access.cost} onChange={cost => setAccess({ cost })} />}
+        <WaySelect label={back ? 'Work to airport by' : 'Airport to work by'} none value={onward?.mode}
+          onChange={mode => onChange({ onward: mode && { cost: 0, ...onward, mode } })} />
+        {onward && (base || onward.mode === 'car') && <Km label={back ? 'Work to airport (km)' : 'Airport to work (km)'} required value={onward.km} onChange={km => onChange({ onward: { ...onward, km } })} />}
+        {onward && paid(onward.mode) && <Money label="Single ticket or bill (€)" value={onward.cost} onChange={cost => onChange({ onward: { ...onward, cost } })} />}
+      </>}
+    </>
+  )
+}
+
 function Buttons({ entry, isNew, onClose }: { entry: Expense; isNew: boolean; onClose: () => void }) {
   async function remove() {
     if (!confirm('Delete this entry?')) return
@@ -64,11 +97,13 @@ function Buttons({ entry, isNew, onClose }: { entry: Expense; isNew: boolean; on
   )
 }
 
-function TripForm({ trip, isNew, onClose }: { trip: Trip; isNew: boolean; onClose: () => void }) {
+function TripForm({ trip, settings, isNew, onClose }: { trip: Trip; settings: TravelSettings; isNew: boolean; onClose: () => void }) {
   const [t, setT] = useState(trip)
+  const [mealsKey, setMealsKey] = useState(0)
   const [error, setError] = useState('')
   const leg = (key: 'there' | 'back', change: Partial<Leg>) => setT(old => ({ ...old, [key]: { ...old[key], ...change } }))
-  const needsKm = [t.there, t.back].some(l => l.mode === 'car' || (l.mode === 'public' && t.purpose === 'base'))
+  const needsKm = [t.there, t.back].some(l => l.mode === 'car' || ((l.mode === 'public' || l.mode === 'shared') && t.purpose === 'base'))
+  const shared = t.purpose === 'base' && [t.there, t.back].some(l => l.mode === 'shared' || (l.mode === 'flight' && (accessOf(l, settings).mode === 'shared' || l.onward?.mode === 'shared')))
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -90,16 +125,24 @@ function TripForm({ trip, isNew, onClose }: { trip: Trip; isNew: boolean; onClos
             {purposes.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
         </label>
-        <Mode label="Way there" none value={t.there.mode} onChange={mode => leg('there', { mode })} />
-        {(t.there.mode === 'flight' || t.there.mode === 'public') && <Money label="Ticket there (€)" value={t.there.cost} onChange={cost => leg('there', { cost })} />}
-        <Mode label="Way back" none value={t.back.mode} onChange={mode => leg('back', { mode })} />
-        {(t.back.mode === 'flight' || t.back.mode === 'public') && <Money label="Ticket back (€)" value={t.back.cost} onChange={cost => leg('back', { cost })} />}
+        <LegFields key={`there-${t.purpose}`} leg={t.there} base={t.purpose === 'base'} settings={settings} onChange={change => leg('there', change)} />
+        <LegFields key={`back-${t.purpose}`} back leg={t.back} base={t.purpose === 'base'} settings={settings} onChange={change => leg('back', change)} />
         {needsKm && <Km label={t.purpose === 'base' ? 'Home to home base (km), if different' : 'One way (km)'} value={t.km}
           required={t.purpose !== 'base'} onChange={km => setT(old => ({ ...old, km }))} />}
         <Money label="Hotel (€)" value={t.hotel} onChange={hotel => setT(old => ({ ...old, hotel }))} />
         <Money label="Other travel costs (€)" value={t.other} onChange={other => setT(old => ({ ...old, other }))} />
+        {t.purpose !== 'base' && <Money key={mealsKey} label="Meal allowance (€)" value={t.meals ?? 0} onChange={meals => setT(old => ({ ...old, meals }))} />}
         <label className="field"><span>Note</span><input value={t.note} onChange={e => setT({ ...t, note: e.target.value })} /></label>
       </div>
+      {t.purpose !== 'base' && t.from && t.to >= t.from && <>
+        <button type="button" className="wide" onClick={() => { setT(old => ({ ...old, meals: germanMeals(old.from, old.to) })); setMealsKey(k => k + 1) }}>
+          Use German meal allowance: {showMoney(germanMeals(t.from, t.to))}
+        </button>
+        <p className="hint">
+          Only if your employer paid no allowance for these days{t.from === t.to && ' and you were away for more than 8 hours'}. Take off €5.60 for each breakfast you were given. Other countries have other rates.
+        </p>
+      </>}
+      {shared && <p className="hint">On the way to your home base a taxi or shared car counts with the distance, not with the bill.</p>}
       <p className="hint">Enter only what you paid yourself and did not get back.</p>
       {error && <p className="errors" role="alert">{error}</p>}
       <Buttons entry={trip} isNew={isNew} onClose={onClose} />
@@ -133,6 +176,41 @@ function CostForm({ cost, isNew, onClose }: { cost: Cost; isNew: boolean; onClos
   )
 }
 
+function PassForm({ pass, isNew, onClose }: { pass: Pass; isNew: boolean; onClose: () => void }) {
+  const [p, setP] = useState(pass)
+  const [error, setError] = useState('')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (p.to < p.from) return setError('The last month cannot be before the first month.')
+    if (p.refund > p.price) return setError('The employer cannot pay more than the price.')
+    await store({ ...p, title: p.title.trim() })
+    onClose()
+  }
+  const month = (label: string, key: 'from' | 'to') => (
+    <label className="field"><span>{label}</span>
+      <select value={p[key]} onChange={e => setP({ ...p, [key]: e.target.value })}>
+        {Array.from({ length: 12 }, (_, i) => `${pass.from.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`).map(m =>
+          <option key={m} value={m}>{showMonth(m)}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>{isNew ? 'New travel pass' : 'Edit travel pass'}</h2>
+      <div className="grid">
+        <label className="field"><span>Name</span><input required value={p.title} onChange={e => setP({ ...p, title: e.target.value })} /></label>
+        <Money label="Price per month (€)" value={p.price} onChange={price => setP(old => ({ ...old, price }))} />
+        {month('First month', 'from')}
+        {month('Last month', 'to')}
+        <Money label="Paid by employer per month (€)" value={p.refund} onChange={refund => setP(old => ({ ...old, refund }))} />
+      </div>
+      <p className="hint">Enter only months in which you also used it on the way to work.</p>
+      {error && <p className="errors" role="alert">{error}</p>}
+      <Buttons entry={pass} isNew={isNew} onClose={onClose} />
+    </form>
+  )
+}
+
 function Usual({ settings }: { settings: TravelSettings }) {
   const change = (next: Partial<TravelSettings>) => void store({ ...settings, ...next })
   return (
@@ -142,23 +220,25 @@ function Usual({ settings }: { settings: TravelSettings }) {
         <Mode label="I usually travel by" value={settings.mode} onChange={mode => change({ mode })} />
         <Km label="Home to home base, one way (km)" value={settings.km} onChange={km => change({ km })} />
         {settings.mode === 'flight' && <Km label="Home to departure airport, one way (km)" value={settings.airportKm} onChange={airportKm => change({ airportKm })} />}
+        {settings.mode === 'flight' && <WaySelect label="Home to departure airport by" value={settings.airportMode ?? 'public'} onChange={airportMode => change({ airportMode })} />}
       </div>
       <p className="hint">
         Own car: €0.38 per kilometre of the shortest road, one way per trip. Train or public transport: the same, up to €4,500 a year, or your tickets if they cost more.
-        Flight: the tickets you paid, plus the way to the airport. New trips start with this setting.
+        Taxi or car sharing: only the distance. Flight: the tickets you paid, plus the way to and from the airports. New trips start with this setting.
       </p>
     </section>
   )
 }
 
+const showMonth = (m: string) => new Date(`${m}-01T00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const period = (a: string, b: string) => a === b ? showDate(a) : `${showDate(a)} – ${showDate(b)}`
 const nameOf = <T extends string>(list: readonly (readonly [T, string])[], key: T) => list.find(([k]) => k === key)![1]
-const paid = (t: Trip) => [t.there, t.back].reduce((sum, l) => sum + (l.mode === 'flight' || l.mode === 'public' ? l.cost : 0), t.hotel + t.other)
+const paid = (t: Trip) => legCost(t.there, t.purpose) + legCost(t.back, t.purpose) + t.hotel + t.other + (t.meals ?? 0)
 
 export function ExpensesView({ flights, homeBase }: { flights: Flight[]; homeBase: string }) {
   const all = useLiveQuery(async () => (await db.expenses.toArray()).filter(e => !e.deleted))
   const [year, setYear] = useState(Number(localToday().slice(0, 4)))
-  const [editing, setEditing] = useState<Trip | Cost | null>(null)
+  const [editing, setEditing] = useState<Entry | null>(null)
   const [iata, setIata] = useState<Record<string, string>>({})
   useEffect(() => {
     loadAirports().then(a => setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))), () => {})
@@ -167,18 +247,19 @@ export function ExpensesView({ flights, homeBase }: { flights: Flight[]; homeBas
 
   const settings = all.find(e => e.kind === 'settings') ?? noSettings
   const entries = all.filter(e => e.kind !== 'settings').sort((a, b) => start(b).localeCompare(start(a)))
-  const shown = entries.filter(e => [start(e), e.kind === 'trip' ? e.to : e.date].some(d => d.startsWith(`${year}-`)))
+  const shown = entries.filter(e => [start(e), end(e)].some(d => d.startsWith(`${year}-`)))
   const missing = openTours(toursOf(flights, homeBase, icao => iata[icao] ?? icao), all).filter(t => t.from.startsWith(`${year}-`))
   const current = Number(localToday().slice(0, 4))
   const years = [...new Set([current, year, ...entries.map(e => Number(start(e).slice(0, 4))), current - 1])].filter(y => y >= 2023).sort((a, b) => b - a)
   const sum = yearTotal(all, settings, year)
   const isNew = editing !== null && !all.some(e => e.id === editing.id)
   const close = () => setEditing(null)
-  const add = (entry: Trip | Cost) => { setEditing(entry); window.scrollTo(0, 0) }
+  const add = (entry: Entry) => { setEditing(entry); window.scrollTo(0, 0) }
   const today = localToday()
   const newDate = today.startsWith(`${year}-`) ? today : `${year}-12-31`
   const form = editing && (editing.kind === 'trip'
-    ? <TripForm key={editing.id} trip={editing} isNew={isNew} onClose={close} />
+    ? <TripForm key={editing.id} trip={editing} settings={settings} isNew={isNew} onClose={close} />
+    : editing.kind === 'pass' ? <PassForm key={editing.id} pass={editing} isNew={isNew} onClose={close} />
     : <CostForm key={editing.id} cost={editing} isNew={isNew} onClose={close} />)
 
   return (
@@ -203,10 +284,15 @@ export function ExpensesView({ flights, homeBase }: { flights: Flight[]; homeBas
         {sum.applications > 0 && ' Applications for a job abroad may not be deductible.'}
       </p>
       {sum.missingKm > 0 && <p className="hint bad">Trips by car or train without a distance: {sum.missingKm}. Enter the distance below, otherwise they count too little.</p>}
+      {sum.publicTickets > 0 && <p className="hint">
+        Train and public transport: {sum.publicTickets > sum.publicDistance ? `your tickets (${showMoney(sum.publicTickets)}) count, because they are higher than the distance (${showMoney(sum.publicDistance)})`
+          : `the distance (${showMoney(sum.publicDistance)}) counts, because it is not lower than your tickets (${showMoney(sum.publicTickets)})`}.
+      </p>}
       <Usual settings={settings} />
       <div className="grid">
         <button className="primary" onClick={() => add(emptyTrip(settings, newDate))}>Add trip</button>
         <button onClick={() => add(emptyCost(newDate))}>Add cost</button>
+        <button onClick={() => add(emptyPass(year))}>Add travel pass</button>
       </div>
       {missing.length > 0 && (
         <section>
@@ -231,6 +317,8 @@ export function ExpensesView({ flights, homeBase }: { flights: Flight[]; homeBas
                 <button onClick={() => setEditing(e)}>
                   {e.kind === 'trip'
                     ? <><span className="grow"><strong>{e.title}</strong><small>{period(e.from, e.to)} · {nameOf(purposes, e.purpose)}</small></span><span className="time">{showMoney(paid(e))}</span></>
+                    : e.kind === 'pass'
+                    ? <><span className="grow"><strong>{e.title}</strong><small>{showMonth(e.from)} – {showMonth(e.to)} · travel pass</small></span><span className="time">{showMoney(e.price - e.refund)} / month</span></>
                     : <><span className="grow"><strong>{nameOf(categories, e.category)}</strong><small>{[showDate(e.date), e.note].filter(Boolean).join(' · ')}</small></span><span className="time">{showMoney(e.amount)}</span></>}
                 </button>
               )}
@@ -242,4 +330,6 @@ export function ExpensesView({ flights, homeBase }: { flights: Flight[]; homeBas
   )
 }
 
-const start = (e: Trip | Cost) => e.kind === 'trip' ? e.from : e.date
+type Entry = Trip | Cost | Pass
+const start = (e: Entry) => e.kind === 'cost' ? e.date : e.from
+const end = (e: Entry) => e.kind === 'cost' ? e.date : e.to
