@@ -86,7 +86,15 @@ export function readFlights(ics: string, airports: Airports): Flight[] {
   return flights
 }
 
-/** Legt Entwürfe an oder aktualisiert sie. Gelöschte Flüge bleiben unverändert, bestätigte erhalten nur einen fehlenden Check-in. */
+const startOf = (f: Flight) => Date.parse(`${f.date}T${f.off}Z`)
+/** Eine erst später eingetragene Kennung ist kein Wechsel des Flugzeugs. */
+const changed = (a = '', b = '') => a !== '' && b !== '' && a !== b
+
+/** Planzeiten gelten ab dem ersten Import, bis der Flug entfällt oder Ziel oder Flugzeug wechseln. Flugnummer und Abflugort stecken in der ID. */
+const keepsSchedule = (old: Flight | undefined, next: Flight) => !!old?.scheduled && !old.draft?.gone && old.arr === next.arr &&
+  !changed(old.draft?.registration, next.draft?.registration) && !changed(old.draft?.type, next.draft?.type)
+
+/** Legt Entwürfe an oder aktualisiert sie, Planzeiten bleiben dabei stehen. Gelöschte Flüge bleiben unverändert, bestätigte erhalten nur einen fehlenden Check-in. */
 export async function importCalendar(ics: string) {
   const flights = readFlights(ics, await loadAirports())
   const same = (a: Flight, b: Flight) => 
@@ -94,11 +102,23 @@ export async function importCalendar(ics: string) {
   const digits = (f: Flight) => f.flightNumber.replace(/\D/g, '') // „100“ und „XX100“
   return db.transaction('rw', db.flights, async () => {
     const existing = await db.flights.toArray()
+    // Verschiebt sich ein Flug über Mitternacht, ändert sich das Datum in der ID. Er bleibt derselbe Eintrag.
+    const ids = new Set(flights.map(f => f.id))
+    for (const f of flights) {
+      if (f.kind !== 'flight' || existing.some(e => e.id === f.id)) continue
+      const moved = existing.find(e => e.kind === 'flight' && e.id.startsWith('ics-') && !ids.has(e.id) && !e.draft?.gone &&
+        e.dep === f.dep && digits(e) === digits(f) && Math.abs(startOf(e) - startOf(f)) < 12 * 3_600_000)
+      if (moved) f.id = moved.id
+    }
     let saved = 0
     for (const next of flights) {
       // Angaben zum Dienst stammen nicht aus dem Kalender und bleiben erhalten.
-      const ftl = existing.find(e => e.id === next.id)?.ftl
-      const f = ftl ? { ...next, ftl } : next
+      const old = existing.find(e => e.id === next.id)
+      const f = {
+        ...next,
+        ...(keepsSchedule(old, next) && { scheduled: old!.scheduled }),
+        ...(old?.ftl && { ftl: old.ftl }),
+      }
       // Bestätigten Flügen fehlt oft nur der Check-in, etwa nach dem Import eines alten Flugbuchs.
       const confirmed = existing.find(e => !e.draft && !e.deleted && e.kind === 'flight' && f.kind === 'flight' &&
         (same(e, f) || (e.date === f.date && e.dep === f.dep && digits(e) === digits(f))))
@@ -107,7 +127,6 @@ export async function importCalendar(ics: string) {
         continue
       }
       if (existing.some(e => same(e, f) && (e.deleted || !e.draft))) continue
-      const old = existing.find(e => e.id === f.id)
       if (old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify(f)) continue
       await saveFlight(f)
       saved++

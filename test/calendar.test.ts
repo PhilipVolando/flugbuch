@@ -56,6 +56,54 @@ test('Erneuter Import ändert nur Entwürfe', async () => {
   expect((await importCalendar(ics())).saved).toBe(0)
 })
 
+test('Planzeiten bleiben, wenn sich nur die Zeiten ändern', async () => {
+  await importCalendar(ics())
+  await importCalendar(ics('082500').replace('T164000Z', 'T170500Z'))
+  expect(await db.flights.toArray()).toMatchObject([{ off: '08:25', on: '17:05', scheduled: { off: '08:15', on: '16:40' } }])
+  expect((await importCalendar(ics('082500').replace('T164000Z', 'T170500Z'))).saved).toBe(0)
+})
+
+test('Neue Planzeiten bei anderem Ziel oder Flugzeug, nicht bei nachgetragener Kennung', async () => {
+  const later = ics('082500')
+  for (const [first, second, off] of [
+    [ics(), later.replaceAll('AAA-BBB', 'AAA-CCC'), '08:25'],
+    [ics(), later.replace('DABCD', 'DABCE'), '08:25'],
+    [ics(), later.replace('(339)', '(333)'), '08:25'],
+    [ics().replace('DABCD (339)', ''), later, '08:15'],
+  ]) {
+    await db.flights.clear()
+    await importCalendar(first)
+    await importCalendar(second)
+    expect((await db.flights.toArray()).map(f => f.scheduled?.off)).toEqual([off])
+  }
+})
+
+test('Entfallener Flug bekommt bei Rückkehr neue Planzeiten', async () => {
+  const future = (off?: string) => ics(off).replaceAll('202603', '209903')
+  await importCalendar(future())
+  await importCalendar(events(['OFF', '20990310T2300', '20990311T2300']))
+  expect((await db.flights.toArray())[0].draft?.gone).toBe(true)
+  await importCalendar(future('082500'))
+  expect(await db.flights.toArray()).toMatchObject([{ scheduled: { off: '08:25' } }])
+})
+
+test('Verschiebung über Mitternacht bleibt derselbe Flug', async () => {
+  const plan = events(['XX100 AAA-BBB', '20260305T2350', '20260306T0200'])
+  const actual = events(['XX100 AAA-BBB', '20260306T0010', '20260306T0215'])
+  await importCalendar(plan)
+  await importCalendar(actual)
+  const [draft, ...rest] = await db.flights.toArray()
+  expect(rest).toEqual([])
+  expect(draft).toMatchObject({ date: '2026-03-06', off: '00:10', scheduled: { off: '23:50', on: '02:00' } })
+  expect((await importCalendar(actual)).saved).toBe(0)
+
+  await db.flights.clear()
+  await importCalendar(plan)
+  await saveFlight({ ...(await db.flights.toArray())[0], draft: undefined, off: '23:58' })
+  expect((await importCalendar(actual)).saved).toBe(0)
+  expect(await db.flights.count()).toBe(1)
+})
+
 const events = (...list: [string, string, string][]) => ['BEGIN:VCALENDAR', ...list.flatMap(([name, from, to]) =>
   ['BEGIN:VEVENT', `SUMMARY:${name}`, `DTSTART:${from}00Z`, `DTEND:${to}00Z`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n')
 
