@@ -234,15 +234,11 @@ summary small { display: block; }
 .field > span, .field > label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
 .row { display: flex; gap: 6px; }
 .row button { padding: 8px; font-size: .85rem; }
-.legs { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; }
-.legs .field { flex: 1; margin: 0; }
-.legs input { font-size: 1.5rem; font-weight: 700; text-align: center; letter-spacing: .03em; min-height: 56px; }
-.legs i { width: 24px; margin-bottom: 27px; border-top: 2px solid var(--brand); }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper + .stepper { margin-top: 10px; }
 .stepper span { flex: 1; }
 .stepper button { width: 48px; padding: 0; font-size: 1.3rem; }
-.stepper input { width: 60px; text-align: center; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
+.rows .stepper input { width: 60px; text-align: center; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
 .link { border: 0; background: none; color: var(--brand); padding: 0; margin-bottom: 8px; }
 /* Safari gibt Datum und Uhrzeit sonst eine eigene Breite und Höhe. */
@@ -251,13 +247,38 @@ input::-webkit-date-and-time-value { text-align: left; }
 .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .checks label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .checks input { width: 20px; min-height: 20px; flex: none; accent-color: var(--brand); }
-.form { padding-bottom: 0; }
+.form { max-width: 620px; padding-bottom: 0; }
+/* Save bleibt auf jeder Seite unten an derselben Stelle. */
+.form > form { display: flex; flex-direction: column; min-height: calc(100dvh - 16px - env(safe-area-inset-top)); }
+.form > form > * { flex: none; }
+.form header { display: grid; grid-template-columns: 1fr auto 1fr; }
+.form header h1 { font-size: 1.15rem; letter-spacing: 0; }
+.form header .link { justify-self: start; margin: 0; }
+.form h2 { margin: 20px 0 8px; color: var(--muted); font-size: .9rem; }
+.form .card > h2 { margin: 0 0 12px; }
+.segments i { display: inline-block; width: 7px; height: 7px; margin: 0 0 2px 6px; border-radius: 50%; background: var(--danger); }
+.summary p { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.summary div { display: flex; align-items: center; gap: 14px; font-size: 1.8rem; line-height: 1.2; letter-spacing: .02em; }
+.summary i { flex: 1; border-top: 2px solid var(--brand); }
+/* Zeilen: Beschriftung links, Wert rechts. */
+.rows { padding: 4px 16px; }
+.rows > .field, .rows > .stepper { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 !important; }
+.rows > * + * { border-top: 1px solid var(--line); }
+.rows > .field > span, .rows > .field > label { flex: 1; margin: 0; color: var(--text); font-size: 1rem; }
+.rows input, .rows select {
+  width: 50%; border-color: transparent; background: var(--bg); text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.rows input.clock, .rows input.hours { width: 96px; }
+.rows select { width: auto; max-width: 72%; }
+.rows input[readonly] { background: none; }
+.rows .link { margin: 0; font-size: .9rem; }
+.rows > p.hint { margin: 0; padding: 12px 0; font-size: .9rem; }
+.rows input::-webkit-date-and-time-value { text-align: right; }
+.clock[data-wrong][aria-invalid=true] { border-color: var(--danger); }
 .form .segments { margin-bottom: 14px; }
-.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; }
-.three input { padding: 8px; }
 .hint + .field { margin-top: 12px; }
 .actions {
-  position: sticky; bottom: 0; margin: 16px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  position: sticky; bottom: 0; margin: auto -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--bg); border-top: 1px solid var(--line);
 }
 .actions .wide { margin: 0; }
@@ -274,8 +295,6 @@ input::-webkit-date-and-time-value { text-align: left; }
   nav button { flex: none; flex-direction: row; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; font-size: 1rem; }
   nav button[aria-current] { background: var(--brand-soft); }
   .toast { bottom: 24px; padding-left: 208px; }
-  .form { max-width: 1040px; }
-  .blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   /* Die Karte füllt das Fenster neben der Seitenleiste. 212px: Kopfzeile, Umschalter und Ränder. */
   .app main:has(.map) { max-width: none; padding-bottom: 32px; }
   .map { aspect-ratio: auto; height: max(360px, calc(100vh - 212px)); }

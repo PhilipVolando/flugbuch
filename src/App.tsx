@@ -80,7 +80,7 @@ export function App() {
         />
       )}
       <div className="toast" role="status">
-        {saved && <button onClick={() => setSaved(null)} aria-label={`Saved. ${saved.text}`}>
+        {saved && !editing && <button onClick={() => setSaved(null)} aria-label={`Saved. ${saved.text}`}>
           <Icon name="done" /><span><strong>Saved</strong>{saved.text.split('\n').map(line => <small key={line}>{line}</small>)}</span>
         </button>}
       </div>

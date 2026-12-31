@@ -22,16 +22,19 @@ export const Icon = ({ name }: { name: IconName }) => (
 )
 
 /** Umschalter zwischen den Ansichten eines Reiters. */
-export function Segments<T extends string>({ label, items, value, onChange }: {
+export function Segments<T extends string>({ label, items, value, onChange, marked }: {
   label: string
   items: (readonly [T, string])[]
   value: T
   onChange: (value: T) => void
+  marked?: Set<T> // Punkt am Namen: Dort fehlt noch etwas
 }) {
   return (
     <div className="segments" role="group" aria-label={label}>
       {items.map(([key, text]) => (
-        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>{text}</button>
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>
+          {text}{marked?.has(key) && <i role="img" aria-label="incomplete" />}
+        </button>
       ))}
     </div>
   )

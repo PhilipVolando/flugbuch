@@ -39,6 +39,23 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   )
 }
 
+/** Seiten des Eintrags. Dienste passen auf eine und brauchen keine Reiter. */
+type Page = 'main' | 'hours' | 'crew' | 'checks' | 'sign'
+const pages: Record<Flight['kind'], [Page, string][]> = {
+  flight: [['main', 'Flight'], ['hours', 'Hours'], ['crew', 'Crew'], ['sign', 'Sign']],
+  fstd: [['main', 'Session'], ['checks', 'Checks'], ['sign', 'Sign']],
+  duty: [],
+}
+
+const saveFailed = 'Saving failed. Your input is still here. Please try again.'
+
+/** Seite, auf der sich eine Meldung beheben lässt. */
+function pageOf(error: string): Page {
+  if (error.startsWith('Name of PIC')) return 'crew'
+  if (error.startsWith('A new expiry date')) return 'checks'
+  return /^Function time|hours:minutes|longer than the total/.test(error) ? 'hours' : 'main'
+}
+
 export function FlightForm({ flight, template, duty, aircraft, flights, defaults, expiries, onClose, onSaved }: {
   flight: Flight | null
   template?: Flight // Vorlage für einen neuen Flug, zum Beispiel den Rückflug
@@ -88,6 +105,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   // Crew ohne den eigenen Namen, solange von Hand geändert.
   const [others, setOthers] = useState<string>()
   const [errors, setErrors] = useState<string[]>([])
+  const [page, setPage] = useState<Page>('main')
   const [saving, setSaving] = useState(false)
   const recognised = useRef(false) // Art des Eintrags stammt aus der Kennung
   // Von Hand geänderte Vorschläge für Ablaufdaten, je Nachweis.
@@ -100,7 +118,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
   const block = blockTime(f.off, f.on) ?? 0
 
-  useEffect(() => setErrors([]), [f.kind]) // die Meldungen galten der anderen Art von Eintrag
+  useEffect(() => { setErrors([]); setPage('main') }, [f.kind]) // Meldungen und Seiten gelten nur für eine Art von Eintrag
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
   useEffect(() => { if (!known && registration && f.kind !== 'duty') void registrationDone() }, [])
 
@@ -161,6 +179,11 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       set({ kind: 'flight' })
       setLookupText('')
     }
+  }
+
+  function show(next: Page) {
+    setPage(next)
+    window.scrollTo(0, 0)
   }
 
   function toggleCheck(check: Check) {
@@ -236,7 +259,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     found.push(...validate(entry))
     if (entry.kind !== 'duty' && !plane.icaoType.trim()) found.push('Type is missing.')
     setErrors(found)
-    if (found.length) return
+    if (found.length) {
+      if (!found.some(error => pageOf(error) === page)) show(pageOf(found[0]))
+      return
+    }
 
     const renewed = entry.kind === 'fstd' ? updates.filter(u => u.apply) : []
     setSaving(true)
@@ -248,7 +274,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
         await saveExpiry({ ...u.expiry, id: u.isNew ? crypto.randomUUID() : u.expiry.id, expires: u.expires })
     } catch {
       setSaving(false)
-      setErrors(['Saving failed. Your input is still here. Please try again.'])
+      setErrors([saveFailed])
       return
     }
     syncSoon()
@@ -284,17 +310,18 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const shownRoles = roles.filter(([key]) => visible(key, key === role || Boolean(text[key])))
   const usedRoles = shownRoles.filter(([key]) => split || key === role || Boolean(text[key]))
 
-  const duration = (key: Duration, label: string) => (
+  /** Dauer als Zeile. Der Knopf übernimmt die gesamte Blockzeit. */
+  const line = (key: string, label: string, value: string, change?: (value: string) => void) => (
     <div className="field" key={key}>
-      <label htmlFor={key}>{key === 'night' && night !== null ? 'Night (automatic)' : label}</label>
-      <div className="row">
-        <input id={key} value={text[key]} placeholder="0:00" readOnly={key === 'night' && night !== null}
-          onChange={e => setManual({ ...manual, [key]: e.target.value })} />
-        {key !== 'night' && <button type="button" disabled={!block} aria-label={`${label}: use total time`}
-              onClick={() => setManual({ ...manual, [key]: formatMinutes(block) })}>Total</button>}
-      </div>
+      <label htmlFor={key}>{label}</label>
+      {change && <button type="button" className="link" disabled={!block} aria-label={`${label}: use total time`}
+        onClick={() => change(formatMinutes(block))}>Total</button>}
+      <input id={key} className="hours" value={value} placeholder="0:00" readOnly={!change} onChange={e => change?.(e.target.value)} />
     </div>
   )
+  const duration = (key: Duration, label: string) => key === 'night' && night !== null
+    ? line(key, 'Night (automatic)', text[key])
+    : line(key, label, text[key], value => setManual({ ...manual, [key]: value }))
   const date = (
     <Field label="Date (UTC)">
       <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} />
@@ -311,190 +338,188 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const title = f.kind === 'duty' ? (flight ? 'Edit duty' : 'New duty')
     : flight ? 'Edit entry' : template ? 'Return flight' : 'New entry'
 
+  // Punkt am Reiter: Dort fehlt etwas. Ohne PF oder PM zählt der Flug keine Starts und Landungen.
+  const marked = new Set(errors.filter(e => e !== saveFailed).map(pageOf))
+  if (f.kind === 'flight' && pf === undefined && !counted) marked.add('hours')
+  const hidden = (name: Page) => f.kind !== 'duty' && page !== name
+
   return (
     <main className="form">
       <form onSubmit={submit} noValidate>
         <header>
+          <button type="button" className="link" onClick={onClose}>Cancel</button>
           <h1>{title}</h1>
-          <button type="button" onClick={onClose}>Cancel</button>
+          <span />
         </header>
 
-        {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
-        {f.kind !== 'duty' && <Segments label="Entry type" value={f.kind} onChange={kind => { recognised.current = false; set({ kind }) }}
-          items={[['flight', 'Flight'], ['fstd', 'Simulator']]} />}
+        {f.kind !== 'duty' && <>
+          <section className="card summary">
+            <p><small>{[f.date && showDate(f.date), f.kind === 'flight' && f.flightNumber].filter(Boolean).join(' · ')}</small>
+              <strong>{f.kind === 'flight' ? formatMinutes(block) : fstdTime || '0:00'}</strong></p>
+            {f.kind === 'flight'
+              ? <div><b>{f.dep || '····'}</b><i /><b>{f.arr || '····'}</b></div>
+              : <div><b>Simulator</b></div>}
+          </section>
+          <Segments label="Section" value={page} onChange={show} marked={marked} items={pages[f.kind]} />
+        </>}
 
-        <div className="blocks">
-          <div>
-            {f.kind === 'flight' && <>
-              <section className="card">
-                <h2>Route</h2>
-                <div className="legs">
-                  <Field label="From (ICAO)">
-                    <input {...code} value={f.dep} onChange={e => set({ dep: e.target.value })}
-                      onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
-                  </Field>
-                  <i />
-                  <Field label="To (ICAO)">
-                    <input {...code} value={f.arr} onChange={e => set({ arr: e.target.value })}
-                      onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
-                  </Field>
-                </div>
-                <div className="grid">
-                  {date}
-                  {visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
-                    <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
-                  </Field>}
-                </div>
-              </section>
+        <div hidden={hidden('main')}>
+          {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
 
-              <section className="card">
-                <h2>Times (UTC)<span>{formatMinutes(block)}</span></h2>
-                <div className="grid three">
-                  <Field label="Report">
-                    <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
-                  </Field>
-                  <Field label="Off-block">
-                    <TimeInput value={f.off} onChange={off => set({ off })} />
-                  </Field>
-                  <Field label="On-block">
-                    <TimeInput value={f.on} onChange={on => set({ on })} />
-                  </Field>
-                </div>
-                {f.scheduled && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
-              </section>
-            </>}
+          {f.kind === 'flight' && <>
+            <h2>Times (UTC)</h2>
+            <section className="card rows">
+              <Field label="Report">
+                <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
+              </Field>
+              <Field label="Off-block">
+                <TimeInput value={f.off} onChange={off => set({ off })} />
+              </Field>
+              <Field label="On-block">
+                <TimeInput value={f.on} onChange={on => set({ on })} />
+              </Field>
+              {f.scheduled && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
+            </section>
+            <h2>Route</h2>
+            <section className="card rows">
+              <Field label="From (ICAO)">
+                <input {...code} value={f.dep} onChange={e => set({ dep: e.target.value })}
+                  onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
+              </Field>
+              <Field label="To (ICAO)">
+                <input {...code} value={f.arr} onChange={e => set({ arr: e.target.value })}
+                  onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
+              </Field>
+              {date}
+              {visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
+                <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
+              </Field>}
+            </section>
+          </>}
 
-            {f.kind === 'fstd' && <section className="card">
-              <h2>Session</h2>
-              <div className="grid">
-                {date}
-                <Field label="Session time (h:mm)">
-                  <input value={fstdTime} placeholder="0:00" onChange={e => setFstdTime(e.target.value)} />
-                </Field>
-                {dutyTimes}
-              </div>
-            </section>}
+          {f.kind === 'fstd' && <section className="card rows">
+            {date}
+            <Field label="Session time (h:mm)">
+              <input value={fstdTime} placeholder="0:00" onChange={e => setFstdTime(e.target.value)} />
+            </Field>
+            {dutyTimes}
+          </section>}
 
-            {f.kind === 'duty' && <section className="card">
-              <h2>Duty</h2>
-              <div className="grid">
-                {date}
-                <Field label="Type of duty">
-                  <select value={f.dutyType ?? 'ground'} onChange={e => set({ dutyType: e.target.value as DutyType })}>
-                    {dutyTypes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                  </select>
-                </Field>
-                {dutyTimes}
-              </div>
-            </section>}
+          {f.kind === 'duty' && <section className="card rows">
+            <Field label="Type of duty">
+              <select value={f.dutyType ?? 'ground'} onChange={e => set({ dutyType: e.target.value as DutyType })}>
+                {dutyTypes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </Field>
+            {date}
+            {dutyTimes}
+          </section>}
 
-            {f.kind !== 'duty' && <section className="card" key="aircraft">
-              <h2>{f.kind === 'fstd' ? 'Simulator' : 'Aircraft'}</h2>
-              <div className="grid">
-                <Field label={f.kind === 'fstd' ? 'Simulator ID' : 'Registration'}>
-                  <input {...code} list="registrations" value={registration} placeholder={f.kind === 'fstd' ? '' : 'D-EABC'}
-                    onChange={e => changeRegistration(e.target.value)} onBlur={registrationDone} />
-                </Field>
-                <Field label="Type (ICAO)">
-                  <input {...code} value={plane.icaoType} placeholder="A339"
-                    onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
-                </Field>
-              </div>
-              <datalist id="registrations">
-                {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
-              </datalist>
-              {lookupText && <p className="hint" role="status">{lookupText}</p>}
+          {f.kind !== 'duty' && <div key="aircraft">
+            <h2>{f.kind === 'fstd' ? 'Simulator' : 'Aircraft'}</h2>
+            <section className="card rows">
+              <Field label={f.kind === 'fstd' ? 'Simulator ID' : 'Registration'}>
+                <input {...code} list="registrations" value={registration} placeholder={f.kind === 'fstd' ? '' : 'D-EABC'}
+                  onChange={e => changeRegistration(e.target.value)} onBlur={registrationDone} />
+              </Field>
+              <Field label="Type (ICAO)">
+                <input {...code} value={plane.icaoType} placeholder="A339"
+                  onChange={e => setPlane({ ...plane, icaoType: e.target.value })} />
+              </Field>
               {f.kind === 'flight' && aircraftId && aircraftId === lastLookup.current && !stored && <Field label="Operation (asked once per aircraft)">
                 <select value={asked} onChange={e => setAsked(e.target.value as Operation | '')}>
                   <option value="">Please select</option>
                   {operations.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </Field>}
-            </section>}
-          </div>
-
-          <div>
-            {f.kind === 'fstd' && <section className="card" key="checks">
-              <h2>Checks passed</h2>
-              <div className="checks">
-                {checkKinds.map(([key, label]) => (
-                  <label key={key}>
-                    <input type="checkbox" checked={Boolean(f.checks?.includes(key))} onChange={() => toggleCheck(key)} />
-                    <span>{label}<small>{key === 'lpc' ? 'Licence proficiency check' : 'Operator proficiency check'}</small></span>
-                  </label>
-                ))}
-              </div>
-              {updates.length > 0 && <CheckUpdates updates={updates}
-                onChange={(id, patch) => setChanged({ ...changed, [id]: { ...changed[id], ...patch } })} />}
-              {Boolean(flight?.checks?.length) && <p className="hint">Checks saved earlier have already changed your expiry dates. You can correct those under More &gt; Expiry dates.</p>}
-            </section>}
-
-            {f.kind === 'flight' && <>
-              <section className="card">
-                <h2>Function and hours</h2>
-                <Segments label="Function" value={role} onChange={changeRole} items={shownRoles} />
-                <div className="grid">
-                  {usedRoles.map(([key, label]) => duration(key, label))}
-                  {(role === 'copilot' || picus) && <div className="field">
-                    <label htmlFor="picus">PICUS</label>
-                    <div className="row">
-                      <input id="picus" value={picus} placeholder="0:00" onChange={e => changePicus(e.target.value)} />
-                      <button type="button" disabled={!block} aria-label="PICUS: use total time"
-                        onClick={() => changePicus(formatMinutes(block))}>Total</button>
-                    </div>
-                  </div>}
-                  {duration('night', 'Night')}
-                  {visible('ifr', Boolean(text.ifr)) && duration('ifr', 'IFR')}
-                </div>
-                {block > 0 && airports && night === null &&
-                  <p className="hint">Night time not calculated: date or airport is missing or unknown. Please enter it, and check day and night below.</p>}
-                {usedRoles.length < shownRoles.length &&
-                  <button type="button" className="link" onClick={() => setSplit(true)}>Split time between functions</button>}
-              </section>
-
-              <section className="card">
-                <h2>Take-offs and landings</h2>
-                <Segments label="Pilot flying or monitoring" value={pf === undefined ? '' : pf ? 'pf' : 'pm'}
-                  onChange={value => { setPf(value === 'pf'); setCounted(undefined) }}
-                  items={[['pf', 'PF (flying)'], ['pm', 'PM (monitoring)']]} />
-                {([['takeoffsDay', 'Take-offs day'], ['takeoffsNight', 'Take-offs night'],
-                  ['landingsDay', 'Landings day'], ['landingsNight', 'Landings night']] as const).map(([key, label]) =>
-                  <Stepper key={key} label={label} value={movements[key] ?? 0} onChange={n => setCounted({ ...movements, [key]: n })} />)}
-                {counted && pf !== undefined
-                  ? <button type="button" className="link" onClick={() => setCounted(undefined)}>Count automatically</button>
-                  : <p className="hint">{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun at off-block and on-block.'}</p>}
-              </section>
-
-              <section className="card">
-                <h2>Crew</h2>
-                <Field label="Name of PIC">
-                  <input value={f.picName} onChange={e => set({ picName: e.target.value })} />
-                </Field>
-                {hasSecond && <Field label={role === 'dual' ? 'Name of student pilot' : 'Name of co-pilot'}>
-                  <input value={secondName} onChange={e => setSecond(e.target.value)} />
-                </Field>}
-                {visible('crew', Boolean(shownCrew)) && <Field label="Crew (one person per line)">
-                  <textarea rows={4} value={shownCrew} onChange={e => setOthers(e.target.value)} />
-                </Field>}
-              </section>
-            </>}
-
-            <section className="card" key="remarks">
-              <h2>Remarks</h2>
-              <textarea aria-label="Remarks" rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
+              {lookupText && <p className="hint" role="status">{lookupText}</p>}
             </section>
-            {f.kind !== 'duty' && <SignatureField title={f.kind === 'flight' ? 'Signature of PIC' : 'Signature'}
-              name={f.kind === 'flight' ? f.picName.trim() : ''} isNew={Boolean(signed)}
-              signature={signed ?? (signature?.deleted ? undefined : signature)}
-              onSign={setSigned}
-              onDelete={() => { if (signed) setSigned(undefined); else void deleteSignature(f.id).then(syncSoon) }} />}
-          </div>
+            <datalist id="registrations">
+              {aircraft.map(a => <option key={a.id} value={a.registration}>{a.icaoType}</option>)}
+            </datalist>
+            <h2>Entry type</h2>
+            <Segments label="Entry type" value={f.kind} onChange={kind => { recognised.current = false; set({ kind }) }}
+              items={[['flight', 'Flight'], ['fstd', 'Simulator']]} />
+          </div>}
         </div>
 
-        {flight && <button type="button" className="danger wide" onClick={remove}>Delete</button>}
+        {f.kind === 'flight' && <div hidden={hidden('hours')}>
+          <h2>Function and hours</h2>
+          <Segments label="Function" value={role} onChange={changeRole} items={shownRoles} />
+          <section className="card rows">
+            {usedRoles.map(([key, label]) => duration(key, label))}
+            {(role === 'copilot' || picus) && line('picus', 'PICUS', picus, changePicus)}
+            {duration('night', 'Night')}
+            {visible('ifr', Boolean(text.ifr)) && duration('ifr', 'IFR')}
+            {block > 0 && airports && night === null &&
+              <p className="hint">Night time not calculated: date or airport is missing or unknown. Please enter it, and check day and night below.</p>}
+          </section>
+          {usedRoles.length < shownRoles.length &&
+            <button type="button" className="link" onClick={() => setSplit(true)}>Split time between functions</button>}
+
+          <h2>Take-offs and landings</h2>
+          <Segments label="Pilot flying or monitoring" value={pf === undefined ? '' : pf ? 'pf' : 'pm'}
+            onChange={value => { setPf(value === 'pf'); setCounted(undefined) }}
+            items={[['pf', 'PF (flying)'], ['pm', 'PM (monitoring)']]} />
+          <section className="card rows">
+            {([['takeoffsDay', 'Take-offs day'], ['takeoffsNight', 'Take-offs night'],
+              ['landingsDay', 'Landings day'], ['landingsNight', 'Landings night']] as const).map(([key, label]) =>
+              <Stepper key={key} label={label} value={movements[key] ?? 0} onChange={n => setCounted({ ...movements, [key]: n })} />)}
+            {!(counted && pf !== undefined) &&
+              <p className="hint">{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun at off-block and on-block.'}</p>}
+          </section>
+          {counted && pf !== undefined &&
+            <button type="button" className="link" onClick={() => setCounted(undefined)}>Count automatically</button>}
+        </div>}
+
+        {f.kind === 'flight' && <div hidden={hidden('crew')}>
+          <section className="card">
+            <Field label="Name of PIC">
+              <input value={f.picName} onChange={e => set({ picName: e.target.value })} />
+            </Field>
+            {hasSecond && <Field label={role === 'dual' ? 'Name of student pilot' : 'Name of co-pilot'}>
+              <input value={secondName} onChange={e => setSecond(e.target.value)} />
+            </Field>}
+            {visible('crew', Boolean(shownCrew)) && <Field label="Crew (one person per line)">
+              <textarea rows={Math.max(4, shownCrew.split('\n').length + 1)} value={shownCrew} onChange={e => setOthers(e.target.value)} />
+            </Field>}
+          </section>
+        </div>}
+
+        {f.kind === 'fstd' && <div hidden={hidden('checks')}>
+          <h2>Checks passed</h2>
+          <section className="card">
+            <div className="checks">
+              {checkKinds.map(([key, label]) => (
+                <label key={key}>
+                  <input type="checkbox" checked={Boolean(f.checks?.includes(key))} onChange={() => toggleCheck(key)} />
+                  <span>{label}<small>{key === 'lpc' ? 'Licence proficiency check' : 'Operator proficiency check'}</small></span>
+                </label>
+              ))}
+            </div>
+            {updates.length > 0 && <CheckUpdates updates={updates}
+              onChange={(id, patch) => setChanged({ ...changed, [id]: { ...changed[id], ...patch } })} />}
+            {Boolean(flight?.checks?.length) && <p className="hint">Checks saved earlier have already changed your expiry dates. You can correct those under More &gt; Expiry dates.</p>}
+          </section>
+        </div>}
+
+        <div hidden={hidden('sign')}>
+          {f.kind !== 'duty' && <SignatureField title={f.kind === 'flight' ? 'Signature of PIC' : 'Signature'}
+            name={f.kind === 'flight' ? f.picName.trim() : ''} isNew={Boolean(signed)}
+            signature={signed ?? (signature?.deleted ? undefined : signature)}
+            onSign={setSigned}
+            onDelete={() => { if (signed) setSigned(undefined); else void deleteSignature(f.id).then(syncSoon) }} />}
+          <section className="card">
+            <h2>Remarks</h2>
+            <textarea aria-label="Remarks" rows={3} value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
+          </section>
+          {flight && <button type="button" className="danger wide" onClick={remove}>Delete {f.kind === 'duty' ? 'duty' : 'entry'}</button>}
+        </div>
+
         <div className="actions">
           {errors.length > 0 && <div role="alert"><strong>Not saved yet</strong>
-            <ul className="errors">{errors.map(e => <li key={e}>{e}</li>)}</ul></div>}
+            <ul className="errors">{(f.kind === 'duty' ? errors : errors.filter(e => e === saveFailed || pageOf(e) === page)).map(e => <li key={e}>{e}</li>)}</ul>
+            {f.kind !== 'duty' && errors.some(e => e !== saveFailed && pageOf(e) !== page) && <p className="hint">More to complete on the pages marked with a dot.</p>}</div>}
           <button className="primary wide" disabled={saving}>{saving ? 'Saving …' : 'Save'}</button>
         </div>
       </form>
