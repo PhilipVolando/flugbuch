@@ -132,7 +132,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     : manual[key] ?? (key === role && own ? formatMinutes(own) : key === 'ifr' && operation === 'MP' && block ? formatMinutes(block) : '')])) as Record<Duration, string>
 
   const ownName = defaults.ownName ?? ''
-  const hasSecond = role === 'copilot' || role === 'dual'
+  const hasSecond = f.kind === 'fstd' || role === 'copilot' || role === 'dual'
   const secondName = second ?? secondPilot(f, ownName)
   const shownCrew = others ?? otherCrew(f, ownName)
 
@@ -212,6 +212,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     if (saving) return
     const found: string[] = []
     if (e.currentTarget.querySelector('[data-wrong]')) found.push('A time is not valid. Please enter it as hh:mm, for example 09:55.')
+    // Der eigene Name ist im Feld ausgeblendet, bleibt aber gespeichert.
+    const ownLines = (f.crew ?? '').split('\n').filter(line => line.trim() && !otherCrew({ ...f, crew: line }, ownName))
+    const crew = others === undefined ? (f.crew ?? '').trim() : [others.trim(), ...ownLines].filter(Boolean).join('\n')
     let entry: Flight
     if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
@@ -219,7 +222,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     } else if (f.kind === 'fstd') {
       if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
       entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
-        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, ...(f.checks?.length && { checks: f.checks }) }
+        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, picName: f.picName.trim(), crew, ...(f.checks?.length && { checks: f.checks }) }
+      // Mit Kürzel (CP, FO), damit beide beim nächsten Öffnen wieder im richtigen Feld stehen.
+      entry.crew = withSecondPilot({ ...entry, operation: 'MP' }, secondName, ownName)
       if (updates.some(u => u.apply && !u.expires)) found.push('A new expiry date is missing.')
     } else {
       const minutes = {} as Record<Duration, number>
@@ -231,12 +236,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       const picusMinutes = picus.trim() ? toMinutes(picus) : 0
       if (picusMinutes === null) found.push('PICUS: please enter as hours:minutes, for example 1:30.')
       minutes.copilot += picusMinutes ?? 0
-      // Der eigene Name ist im Feld ausgeblendet, bleibt aber gespeichert.
-      const ownLines = (f.crew ?? '').split('\n').filter(line => line.trim() && !otherCrew({ ...f, crew: line }, ownName))
       if (!operation) found.push('Operation is missing. It is asked only once per aircraft.')
       entry = { ...f, ...minutes, ...movements, pf, movementsManual: counted !== undefined, picus: picusMinutes ?? 0, operation: operation || f.operation, total: block, aircraftId, nightManual: night === null && minutes.night > 0,
         dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), picName: f.picName.trim(),
-        flightNumber: f.flightNumber.trim().toUpperCase(), crew: others === undefined ? (f.crew ?? '').trim() : [others.trim(), ...ownLines].filter(Boolean).join('\n'), draft: undefined }
+        flightNumber: f.flightNumber.trim().toUpperCase(), crew, draft: undefined }
       if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
     }
     found.push(...validate(entry))
@@ -451,13 +454,13 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
           </div>
 
           <div className="side">
-            {f.kind === 'flight' && <section className="card">
+            {f.kind !== 'duty' && <section className="card">
               <h2>Crew</h2>
               <div className={hasSecond ? 'cells' : undefined}>
                 <Field label="PIC">
                   <input aria-label="Name of PIC" value={f.picName} onChange={e => set({ picName: e.target.value })} />
                 </Field>
-                {hasSecond && <Field label={role === 'dual' ? 'Student pilot' : 'Co-pilot'}>
+                {hasSecond && <Field label={f.kind === 'flight' && role === 'dual' ? 'Student pilot' : 'Co-pilot'}>
                   <input value={secondName} onChange={e => setSecond(e.target.value)} />
                 </Field>}
               </div>
