@@ -396,11 +396,21 @@ h2.with-info, h3.with-info { display: flex; }
 .rule h2 { margin-bottom: 12px; outline: none; }
 .rule ul { margin: 6px 0 12px; padding: 0; list-style: none; }
 .rule li a { display: block; padding: 6px 0; }
+.rule .scroll { overflow-x: auto; margin: 0 0 12px; }
+.rule table { font-size: .9rem; border-collapse: separate; border-spacing: 0; }
+.rule th, .rule td { padding: 7px 6px; white-space: nowrap; }
+.rule th:first-child { position: sticky; left: 0; background: var(--card); padding-left: 0; }
+.rule tbody th { color: var(--text); font-size: inherit; }
+.rule tbody tr:last-child th { border-bottom: 0; }
+.rule details { border-block: 1px solid var(--line); }
+.rule summary { min-height: 44px; font-weight: 500; }
+.rule summary::after { content: '+'; color: var(--muted); font-size: 1.25rem; }
+.rule details[open] summary::after { content: '–'; }
 @media (min-width: 700px) {
   .sheet.sheet { max-height: min(86vh, 760px); margin: auto; border-radius: 18px; box-shadow: 0 24px 64px rgb(0 0 0 / .28); }
   .sheet > div { padding: 28px 32px 24px; }
   .sheet h2 { font-size: 1.35rem; letter-spacing: -.01em; }
-  .rule { width: 560px; }
+  .rule { width: 640px; }
   .rule h2 { margin-bottom: 16px; }
   .rule .hint { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
   .rule .wide { width: auto; min-width: 120px; margin: 20px 0 0 auto; display: block; }
