@@ -201,6 +201,26 @@ section.card p { margin: 6px 0; }
 .cursor { stroke: var(--muted); }
 .chart circle { fill: var(--bar); stroke: var(--card); stroke-width: 2; }
 
+.clock { font-variant-numeric: tabular-nums; }
+.clock[aria-invalid=true] { border-color: var(--danger); color: var(--danger); }
+.checks small, .updates small { display: block; }
+.updates { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.updates h3 { margin: 0; }
+.updates .hint { margin: 4px 0 8px; font-size: .9rem; }
+.updates > div { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.updates > div > small { grid-column: 1 / -1; }
+.updates label { display: flex; align-items: center; gap: 10px; }
+.updates input[type=checkbox] { width: 20px; min-height: 20px; flex: none; accent-color: var(--brand); }
+.updates .off strong { color: var(--muted); }
+.toast { position: fixed; z-index: 2; inset: auto 16px calc(74px + env(safe-area-inset-bottom)); display: grid; justify-items: center; pointer-events: none; }
+.toast button {
+  pointer-events: auto; display: flex; align-items: center; gap: 12px; width: min(100%, 420px); padding: 12px 16px; text-align: left;
+  background: var(--text); color: var(--bg); border: 0; border-radius: 14px; animation: rise .25s ease-out;
+}
+.toast small { display: block; color: inherit; opacity: .8; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .toast button { animation: none; } }
+
 /* Crew */
 .people { list-style: none; margin: 16px 0 0; padding: 0; }
 .people > li + li { margin-top: 8px; }
@@ -226,7 +246,7 @@ summary small { display: block; }
 .stepper input::-webkit-inner-spin-button { display: none; }
 .link { border: 0; background: none; color: var(--brand); padding: 0; margin-bottom: 8px; }
 /* Safari gibt Datum und Uhrzeit sonst eine eigene Breite und Höhe. */
-input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; text-align: left; }
+input[type=date] { -webkit-appearance: none; appearance: none; text-align: left; }
 input::-webkit-date-and-time-value { text-align: left; }
 .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .checks label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
@@ -235,7 +255,6 @@ input::-webkit-date-and-time-value { text-align: left; }
 .form .segments { margin-bottom: 14px; }
 .three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; }
 .three input { padding: 8px; }
-.three input::-webkit-calendar-picker-indicator { display: none; }
 .hint + .field { margin-top: 12px; }
 .actions {
   position: sticky; bottom: 0; margin: 16px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -254,6 +273,7 @@ input::-webkit-date-and-time-value { text-align: left; }
   nav img { display: block; width: 44px; height: 44px; border-radius: 10px; margin: 0 0 20px 8px; }
   nav button { flex: none; flex-direction: row; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; font-size: 1rem; }
   nav button[aria-current] { background: var(--brand-soft); }
+  .toast { bottom: 24px; padding-left: 208px; }
   .form { max-width: 1040px; }
   .blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   /* Die Karte füllt das Fenster neben der Seitenleiste. 212px: Kopfzeile, Umschalter und Ränder. */

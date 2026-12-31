@@ -24,6 +24,7 @@ export function App() {
   const [morePage, setMorePage] = useState<Page | null>(null)
   const [editing, setEditing] = useState<Flight | 'new' | 'duty' | null>(null)
   const [template, setTemplate] = useState<Flight>() // Vorlage für einen Rückflug
+  const [saved, setSaved] = useState<{ text: string } | null>(null) // Bestätigung nach dem Speichern
   const scroll = useRef(0)
   const flights = useLiveQuery(async () =>
     (await db.flights.toArray())
@@ -36,6 +37,11 @@ export function App() {
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
   useEffect(startSync, [])
+  useEffect(() => {
+    if (!saved) return
+    const timer = setTimeout(() => setSaved(null), 5000)
+    return () => clearTimeout(timer)
+  }, [saved])
   useEffect(() => { recalculateNight().then(n => { if (n) syncSoon() }, () => {}) }, [])
   // Nach dem Schließen eines Eintrags geht es an derselben Stelle der Liste weiter.
   useLayoutEffect(() => { window.scrollTo(0, editing ? 0 : scroll.current) }, [editing])
@@ -68,9 +74,16 @@ export function App() {
           aircraft={aircraft}
           flights={logbook}
           defaults={defaults}
+          expiries={expiries}
+          onSaved={text => setSaved({ text })}
           onClose={() => setEditing(null)}
         />
       )}
+      <div className="toast" role="status">
+        {saved && <button onClick={() => setSaved(null)} aria-label={`Saved. ${saved.text}`}>
+          <Icon name="done" /><span><strong>Saved</strong>{saved.text.split('\n').map(line => <small key={line}>{line}</small>)}</span>
+        </button>}
+      </div>
       <div className="app" hidden={Boolean(editing)}>
         <main key={visit}>
           {tab === 'flights' && <ExpiryNotice expiries={expiries} onOpen={() => show('more', 'expiries')} />}

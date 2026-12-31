@@ -11,6 +11,7 @@ const paths = {
   calendar: 'M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5zM3.5 10.5h17M8 3v4M16 3v4',
   files: 'M12 3.5v11M7.5 10.5l4.5 4.3 4.5-4.3M4 16.5V19a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-2.5',
   next: 'M9 5l7 7-7 7',
+  done: 'M5 12.5l4.5 4.5L19 7.5',
   back: 'M15 5l-7 7 7 7',
 }
 export type IconName = keyof typeof paths

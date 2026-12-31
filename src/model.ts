@@ -52,6 +52,7 @@ export interface Flight extends Synced {
   instructor: number
   remarks: string
   report?: string // Dienstbeginn (Check-in), HH:MM UTC
+  checks?: ('lpc' | 'opc')[] // nur bei kind 'fstd': bestandene Checks
   dutyType?: DutyType // nur bei kind 'duty'; off und on sind dort Beginn und Ende
   scheduled?: { off: string; on: string } // Planzeiten aus dem Kalender, UTC
   nightManual?: boolean // Nachtzeit nicht berechnet, sondern aus einem Import oder von Hand
@@ -183,7 +184,7 @@ export const aircraftKey = (registration: string) =>
 
 /** Erkennt Simulatoren an ihrer Kennung, etwa „DE-1A-123“ oder „FFS 1“. Muster geschätzt, daher im Eintrag änderbar. */
 export const looksLikeFstd = (registration: string) =>
-  /^([A-Z]{2}-\d[A-Z]-\d+|EU-[A-Z]\d{3,}|(SIM|FFS|FTD|FNPT|BITD|FSTD)([-_ \d].*)?)$/.test(registration.trim().toUpperCase())
+  /^([A-Z]{2}-?\d[A-Z]-?\d+|EU-[A-Z]\d{3,}|(SIM|FFS|FTD|FNPT|BITD|FSTD)([-_ \d].*)?)$/.test(registration.trim().toUpperCase())
 
 /** „MUSTER, ERIKA ANNA“ wird zu „Erika Anna Muster“. */
 export function properName(name: string) {

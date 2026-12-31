@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, deleteFlight, deleteSignature, saveSignature, saveAircraft, saveFlight } from './db'
+import { db, deleteFlight, deleteSignature, saveExpiry, saveSignature, saveAircraft, saveFlight } from './db'
 import { lookupAircraft } from './lookup'
 import { syncSoon } from './sync'
 import { SignatureField, type NewSignature } from './SignatureField'
+import { CheckUpdates } from './CheckUpdates'
+import { checkKinds, proposeUpdates, type Check, type Update } from './checks'
+import { TimeInput } from './TimeInput'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, nightMovements, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, toMinutes,
+  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, showDate, toMinutes,
   validate, withSecondPilot,
-  type Aircraft, type Defaults, type DutyType, type Flight, type Operation, type Optional, type Role,
+  type Aircraft, type Defaults, type DutyType, type Expiry, type Flight, type Operation, type Optional, type Role,
 } from './model'
 
 const durations = [
@@ -36,14 +39,16 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   )
 }
 
-export function FlightForm({ flight, template, duty, aircraft, flights, defaults, onClose }: {
+export function FlightForm({ flight, template, duty, aircraft, flights, defaults, expiries, onClose, onSaved }: {
   flight: Flight | null
   template?: Flight // Vorlage für einen neuen Flug, zum Beispiel den Rückflug
   duty: boolean // neuer Eintrag ist ein Dienst, kein Flug
   aircraft: Aircraft[]
   flights: Flight[]
   defaults: Defaults
+  expiries: Expiry[]
   onClose: () => void
+  onSaved: (message: string) => void
 }) {
   const source = flight ?? template
   const [f, setF] = useState<Flight>(() => source ?? {
@@ -83,10 +88,19 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   // Crew ohne den eigenen Namen, solange von Hand geändert.
   const [others, setOthers] = useState<string>()
   const [errors, setErrors] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const recognised = useRef(false) // Art des Eintrags stammt aus der Kennung
+  // Von Hand geänderte Vorschläge für Ablaufdaten, je Nachweis.
+  const [changed, setChanged] = useState<Record<string, Partial<Update>>>({})
+  // Bereits gespeicherte Checks haben ihre Ablaufdaten schon geändert.
+  const newChecks = f.kind === 'fstd' ? (f.checks ?? []).filter(c => !flight?.checks?.includes(c)) : []
+  const updates = f.date ? newChecks.flatMap(c => proposeUpdates(c, f.date, plane.icaoType, expiries))
+    .map((u): Update => ({ ...u, ...changed[u.expiry.id] })) : []
 
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
   const block = blockTime(f.off, f.on) ?? 0
 
+  useEffect(() => setErrors([]), [f.kind]) // die Meldungen galten der anderen Art von Eintrag
   useEffect(() => { loadAirports().then(setAirports, () => {}) }, [])
   useEffect(() => { if (!known && registration && f.kind !== 'duty') void registrationDone() }, [])
 
@@ -134,6 +148,26 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     if (!roles.some(([key]) => key !== 'copilot' && text[key])) setManual(({ copilot: _, ...rest }) => rest)
   }
 
+  /** Simulatoren sind schon beim Tippen an der Kennung zu erkennen. */
+  function changeRegistration(value: string) {
+    setRegistration(value)
+    const simulator = looksLikeFstd(value)
+    if (simulator && f.kind === 'flight') {
+      recognised.current = true
+      set({ kind: 'fstd' })
+      setLookupText('Recognised as a simulator. If that is wrong, change the entry type.')
+    } else if (!simulator && recognised.current) {
+      recognised.current = false
+      set({ kind: 'flight' })
+      setLookupText('')
+    }
+  }
+
+  function toggleCheck(check: Check) {
+    setF(({ checks = [], ...old }) =>
+      ({ ...old, checks: checks.includes(check) ? checks.filter(c => c !== check) : [...checks, check] }))
+  }
+
   async function registrationDone() {
     const key = aircraftKey(registration)
     if (!key || key === lastLookup.current) return
@@ -142,13 +176,14 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     if (saved) {
       setRegistration(saved.registration)
       setPlane(saved)
-      set({ kind: saved.fstd ? 'fstd' : 'flight' })
-      setLookupText('')
+      set({ kind: saved.fstd || looksLikeFstd(saved.registration) ? 'fstd' : 'flight' })
+      // Der Hinweis zum Simulator bleibt stehen: Verschwände er hier, rutschte der nächste Klick daneben.
+      if (!recognised.current) setLookupText('')
       return
     }
     if (looksLikeFstd(registration)) {
       set({ kind: 'fstd' })
-      setPlane({ manufacturer: '', type: '', icaoType: '' })
+      setPlane({ manufacturer: '', type: '', icaoType: plane.icaoType })
       setLookupText('Recognised as a simulator. If that is wrong, change the entry type.')
       return
     }
@@ -166,9 +201,11 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     }
   }
 
-  async function submit(e: FormEvent) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (saving) return
     const found: string[] = []
+    if (e.currentTarget.querySelector('[data-wrong]')) found.push('A time is not valid. Please enter it as hh:mm, for example 09:55.')
     let entry: Flight
     if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
@@ -176,7 +213,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     } else if (f.kind === 'fstd') {
       if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
       entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
-        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0 }
+        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, ...(f.checks?.length && { checks: f.checks }) }
+      if (updates.some(u => u.apply && !u.expires)) found.push('A new expiry date is missing.')
     } else {
       const minutes = {} as Record<Duration, number>
       for (const [key, label] of durations) {
@@ -200,10 +238,22 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     setErrors(found)
     if (found.length) return
 
-    if (entry.kind !== 'duty') await rememberAircraft(entry)
-    await saveFlight(entry)
-    if (signed) await saveSignature(entry.id, signed.png, signed.signedAt)
+    const renewed = entry.kind === 'fstd' ? updates.filter(u => u.apply) : []
+    setSaving(true)
+    try {
+      if (entry.kind !== 'duty') await rememberAircraft(entry)
+      await saveFlight(entry)
+      if (signed) await saveSignature(entry.id, signed.png, signed.signedAt)
+      for (const u of renewed)
+        await saveExpiry({ ...u.expiry, id: u.isNew ? crypto.randomUUID() : u.expiry.id, expires: u.expires })
+    } catch {
+      setSaving(false)
+      setErrors(['Saving failed. Your input is still here. Please try again.'])
+      return
+    }
     syncSoon()
+    const name = entry.kind === 'flight' ? `${entry.dep} – ${entry.arr}` : entry.kind === 'fstd' ? 'Simulator' : 'Duty'
+    onSaved([`${name}, ${showDate(entry.date)}`, ...renewed.map(u => `${u.expiry.name} valid until ${showDate(u.expires)}`)].join('\n'))
     onClose()
   }
 
@@ -252,10 +302,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   )
   const dutyTimes = <>
     <Field label="Duty start (UTC)">
-      <input type="time" value={f.off} onChange={e => set({ off: e.target.value })} />
+      <TimeInput value={f.off} onChange={off => set({ off })} />
     </Field>
     <Field label="Duty end (UTC)">
-      <input type="time" value={f.on} onChange={e => set({ on: e.target.value })} />
+      <TimeInput value={f.on} onChange={on => set({ on })} />
     </Field>
   </>
   const title = f.kind === 'duty' ? (flight ? 'Edit duty' : 'New duty')
@@ -270,7 +320,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
         </header>
 
         {flight?.draft && <p className="hint">From your calendar. Adjust the times if they differ from the schedule. {f.kind === 'duty' ? 'Once saved, calendar changes no longer update this duty.' : 'Saving confirms the flight.'}</p>}
-        {f.kind !== 'duty' && <Segments label="Entry type" value={f.kind} onChange={kind => set({ kind })}
+        {f.kind !== 'duty' && <Segments label="Entry type" value={f.kind} onChange={kind => { recognised.current = false; set({ kind }) }}
           items={[['flight', 'Flight'], ['fstd', 'Simulator']]} />}
 
         <div className="blocks">
@@ -301,13 +351,13 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                 <h2>Times (UTC)<span>{formatMinutes(block)}</span></h2>
                 <div className="grid three">
                   <Field label="Report">
-                    <input type="time" value={f.report ?? ''} onChange={e => set({ report: e.target.value || undefined })} />
+                    <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
                   </Field>
                   <Field label="Off-block">
-                    <input type="time" value={f.off} onChange={e => set({ off: e.target.value })} />
+                    <TimeInput value={f.off} onChange={off => set({ off })} />
                   </Field>
                   <Field label="On-block">
-                    <input type="time" value={f.on} onChange={e => set({ on: e.target.value })} />
+                    <TimeInput value={f.on} onChange={on => set({ on })} />
                   </Field>
                 </div>
                 {f.scheduled && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
@@ -343,7 +393,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
               <div className="grid">
                 <Field label={f.kind === 'fstd' ? 'Simulator ID' : 'Registration'}>
                   <input {...code} list="registrations" value={registration} placeholder={f.kind === 'fstd' ? '' : 'D-EABC'}
-                    onChange={e => setRegistration(e.target.value)} onBlur={registrationDone} />
+                    onChange={e => changeRegistration(e.target.value)} onBlur={registrationDone} />
                 </Field>
                 <Field label="Type (ICAO)">
                   <input {...code} value={plane.icaoType} placeholder="A339"
@@ -364,6 +414,21 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
           </div>
 
           <div>
+            {f.kind === 'fstd' && <section className="card" key="checks">
+              <h2>Checks passed</h2>
+              <div className="checks">
+                {checkKinds.map(([key, label]) => (
+                  <label key={key}>
+                    <input type="checkbox" checked={Boolean(f.checks?.includes(key))} onChange={() => toggleCheck(key)} />
+                    <span>{label}<small>{key === 'lpc' ? 'Licence proficiency check' : 'Operator proficiency check'}</small></span>
+                  </label>
+                ))}
+              </div>
+              {updates.length > 0 && <CheckUpdates updates={updates}
+                onChange={(id, patch) => setChanged({ ...changed, [id]: { ...changed[id], ...patch } })} />}
+              {Boolean(flight?.checks?.length) && <p className="hint">Checks saved earlier have already changed your expiry dates. You can correct those under More &gt; Expiry dates.</p>}
+            </section>}
+
             {f.kind === 'flight' && <>
               <section className="card">
                 <h2>Function and hours</h2>
@@ -428,8 +493,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
 
         {flight && <button type="button" className="danger wide" onClick={remove}>Delete</button>}
         <div className="actions">
-          {errors.length > 0 && <ul className="errors" role="alert">{errors.map(e => <li key={e}>{e}</li>)}</ul>}
-          <button className="primary wide">Save</button>
+          {errors.length > 0 && <div role="alert"><strong>Not saved yet</strong>
+            <ul className="errors">{errors.map(e => <li key={e}>{e}</li>)}</ul></div>}
+          <button className="primary wide" disabled={saving}>{saving ? 'Saving …' : 'Save'}</button>
         </div>
       </form>
     </main>

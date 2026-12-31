@@ -55,7 +55,7 @@ function Row({ flight: f, status, plane, onOpen, onMenu }: {
                 <i />
                 <span><strong>{f.arr}</strong><small>{f.on}{f.on < f.off && ' +1'}</small></span>
               </span>
-            : <strong>Simulator</strong>}
+            : <strong>{['Simulator', ...(f.checks ?? []).map(c => c.toUpperCase())].join(' · ')}</strong>}
           <small className="plane">{[f.flightNumber, plane].filter(Boolean).join(' · ')}</small>
         </span>
         {status === 'missing' ? <span className="tag">Add times</span> : <span className="time">{time}</span>}
