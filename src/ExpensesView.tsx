@@ -3,8 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
 import {
-  ALLOWANCE, accessOf, categories, emptyCost, emptyPass, emptyTrip, germanMeals, inputMoney, legCost, noSettings, openTours, purposes, showMoney, toCents, toursOf, travelModes,
-  wayModes, yearTotal, type Cost, type Expense, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
+  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, accessOf, categories, drying, laundryCost, phoneShare, washing, emptyCost, emptyPass, emptyTrip, germanMeals, inputMoney, legCost, noSettings, openTours, purposes, showMoney, toCents, toursOf, travelModes,
+  wayModes, yearTotal, type Cost, type Expense, type Laundry, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
 import { showDate, type Flight } from './model'
@@ -150,8 +150,59 @@ function TripForm({ trip, settings, isNew, onClose }: { trip: Trip; settings: Tr
   )
 }
 
+/** Übliche Pauschalen und Schätzungen für die gewählte Kostenart. */
+function Flat({ category, onUse }: { category: Cost['category']; onUse: (amount: number, note: string) => void }) {
+  const [l, setL] = useState<Laundry>({ kg: 0, people: 1, wash: 'warm', dry: 'none', iron: false })
+  const [phone, setPhone] = useState({ bill: 0, months: 12 })
+  const use = (amount: number, note: string) => <button type="button" className="wide" disabled={!amount} onClick={() => onUse(amount, note)}>Use {showMoney(amount)}</button>
+  if (category === 'account') return <>
+    {use(ACCOUNT_FLAT, 'Usual flat amount')}
+    <p className="hint">Tax offices usually accept {showMoney(ACCOUNT_FLAT)} a year for your salary account without receipts.</p>
+  </>
+  if (category === 'equipment') return <>
+    {use(EQUIPMENT_FLAT, 'Flat amount without receipts')}
+    <p className="hint">Some tax offices accept {showMoney(EQUIPMENT_FLAT)} a year without receipts, many no longer do. Do not add it to items you enter one by one.</p>
+  </>
+  if (category === 'phone') return <>
+    <div className="grid">
+      <Money label="Your monthly bill (€)" value={phone.bill} onChange={bill => setPhone(old => ({ ...old, bill }))} />
+      <Km label="Months" value={phone.months} onChange={(months = 0) => setPhone(old => ({ ...old, months: Math.min(months, 12) }))} />
+    </div>
+    {use(phoneShare(phone.bill, phone.months), `20 % of the bill, ${phone.months} months`)}
+    <p className="hint">Without itemised proof 20 % of the bill counts, up to €20 a month, if you use your phone for work regularly.</p>
+  </>
+  if (category !== 'uniform') return null
+  return <>
+    <h3>Washed at home</h3>
+    <div className="grid">
+      <Km label="Uniform washed per year (kg)" value={l.kg || undefined} onChange={(kg = 0) => setL(old => ({ ...old, kg }))} />
+      <label className="field"><span>People in your household</span>
+        <select value={l.people} onChange={e => setL({ ...l, people: Number(e.target.value) })}>
+          {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n === 4 ? '4 or more' : n}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Programme</span>
+        <select value={l.wash} onChange={e => setL({ ...l, wash: e.target.value as Laundry['wash'] })}>
+          {Object.entries(washing).map(([key, [text]]) => <option key={key} value={key}>{text}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Dryer</span>
+        <select value={l.dry} onChange={e => setL({ ...l, dry: e.target.value as Laundry['dry'] })}>
+          {Object.entries(drying).map(([key, [text]]) => <option key={key} value={key}>{text}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Ironed</span>
+        <select value={l.iron ? 'yes' : 'no'} onChange={e => setL({ ...l, iron: e.target.value === 'yes' })}><option value="no">No</option><option value="yes">Yes</option></select>
+      </label>
+    </div>
+    {use(laundryCost(l), `Washed at home: ${l.kg} kg, ${washing[l.wash][0]}, ${l.people === 4 ? '4 or more' : l.people} in household`)}
+    <p className="hint">There is no official flat amount. This is an estimate with the consumer association rates of 2002, which your tax office may question. Note how often you wash. For dry cleaning enter the bills.</p>
+  </>
+}
+
 function CostForm({ cost, isNew, onClose }: { cost: Cost; isNew: boolean; onClose: () => void }) {
   const [c, setC] = useState(cost)
+  const [amountKey, setAmountKey] = useState(0)
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!c.date) return
@@ -168,9 +219,10 @@ function CostForm({ cost, isNew, onClose }: { cost: Cost; isNew: boolean; onClos
             {categories.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
         </label>
-        <Money label="Amount (€)" value={c.amount} onChange={amount => setC(old => ({ ...old, amount }))} />
+        <Money key={amountKey} label="Amount (€)" value={c.amount} onChange={amount => setC(old => ({ ...old, amount }))} />
         <label className="field"><span>Note</span><input value={c.note} onChange={e => setC({ ...c, note: e.target.value })} /></label>
       </div>
+      <Flat key={c.category} category={c.category} onUse={(amount, note) => { setC(old => ({ ...old, amount, note })); setAmountKey(n => n + 1) }} />
       <Buttons entry={cost} isNew={isNew} onClose={onClose} />
     </form>
   )

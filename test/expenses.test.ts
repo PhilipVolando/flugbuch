@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { createFullBackup, mergeExpenses, parseBackup } from '../src/backup'
 import { db, saveExpense } from '../src/db'
-import { emptyCost, emptyPass, emptyTrip, germanMeals, legCost, noSettings, openTours, toCents, toursOf, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
+import { emptyCost, emptyPass, emptyTrip, germanMeals, laundryCost, legCost, noSettings, openTours, phoneShare, toCents, toursOf, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
 import { emptyFlight, type Flight } from '../src/model'
 import { connect, sync } from '../src/sync'
 
@@ -60,6 +60,12 @@ test('Weiterfahrt vom Zielflughafen zählt mit, bis 2025 gemeinsam für die erst
 test('Verpflegungspauschale im Inland', () => {
   expect([germanMeals('2026-03-01', '2026-03-01'), germanMeals('2026-03-01', '2026-03-02'), germanMeals('2026-03-28', '2026-03-30')]).toEqual([1400, 2800, 5600])
   expect(yearTotal([trip({ purpose: 'away', ...legs('none'), meals: 5600 })], settings, 2026)).toMatchObject({ costs: 5600, total: 5600 })
+})
+
+test('Pauschalen: Telefonanteil und Wäsche nach Haushaltsgröße', () => {
+  expect([phoneShare(3000, 12), phoneShare(15_000, 12)]).toEqual([7200, 24_000])
+  expect(laundryCost({ kg: 100, people: 1, wash: 'warm', dry: 'none', iron: false })).toBe(7600)
+  expect(laundryCost({ kg: 50, people: 2, wash: 'easy', dry: 'condenser', iron: true })).toBe(4950)
 })
 
 test('Fehlende Entfernung wird gemeldet, Bahn zählt dann mit dem Ticket', () => {

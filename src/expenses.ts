@@ -91,6 +91,25 @@ export const germanMeals = (from: string, to: string) => {
   return days === 1 ? 1400 : 2800 + (days - 2) * 2800
 }
 
+/** Beträge, die Finanzämter meist ohne Nachweis hinnehmen. Einen Anspruch darauf gibt es nicht. */
+export const ACCOUNT_FLAT = 1600
+export const EQUIPMENT_FLAT = 11_000
+/** Telefon und Internet ohne Einzelnachweis: 20 % der Rechnung, höchstens 20 € im Monat (R 9.1 Abs. 5 LStR). */
+export const phoneShare = (monthly: number, months: number) => Math.min(Math.round(monthly / 5), 2000) * months
+
+/**
+ * Waschen zu Hause in Cent je kg, für Haushalte mit 1, 2, 3 und ab 4 Personen. Erhebung der Verbraucherverbände von 2002, neuere gibt es nicht.
+ * Der BFH lässt die Schätzung zu (VI R 53/92).
+ */
+export const washing = { hot: ['90 °C', [77, 50, 43, 37]], warm: ['60 °C', [76, 48, 41, 35]], easy: ['Easy care', [88, 60, 53, 47]] } as const
+export const drying = { none: ['No dryer', [0, 0, 0, 0]], vented: ['Vented dryer', [41, 26, 23, 19]], condenser: ['Condenser dryer', [55, 34, 29, 24]] } as const
+const IRONING = [7, 5, 5, 5]
+export interface Laundry { kg: number; people: number; wash: keyof typeof washing; dry: keyof typeof drying; iron: boolean }
+export function laundryCost({ kg, people, wash, dry, iron }: Laundry): number {
+  const i = Math.min(Math.max(people, 1), 4) - 1
+  return Math.round(kg * (washing[wash][1][i] + drying[dry][1][i] + (iron ? IRONING[i] : 0)))
+}
+
 /** Arbeitnehmer-Pauschbetrag, § 9a Satz 1 Nr. 1 EStG. */
 export const ALLOWANCE = 123_000
 /** Höchstbetrag ohne eigenes Auto, § 9 Abs. 1 Satz 3 Nr. 4 EStG. */
