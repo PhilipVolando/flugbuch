@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 
 const EASA = 'https://www.easa.europa.eu/en/document-library/easy-access-rules/online-publications/easy-access-rules-air-operations'
+const AIRCREW = 'https://www.easa.europa.eu/en/document-library/easy-access-rules/online-publications/easy-access-rules-aircrew-regulation-eu-no'
 
 /**
  * Link auf eine Stelle in den Easy Access Rules. Die Kennung öffnet den Artikel, der Suchtext springt zum Absatz und
  * markiert ihn. Er muss auf der EASA-Seite einmalig sein. Findet der Browser ihn nicht, bleibt es beim Artikel.
  */
-const at = (label: string, article: number, text: string): Source => {
+const at = (label: string, article: number, text: string, base = EASA): Source => {
   const id = `ERULES-1963177438-${article}`
   // Ein Bindestrich hat im Textanker eine eigene Bedeutung.
-  return { label, url: `${EASA}?erules-id=${id}#${id}:~:text=${encodeURIComponent(text).replaceAll('-', '%2D')}` }
+  return { label, url: `${base}?erules-id=${id}#${id}:~:text=${encodeURIComponent(text).replaceAll('-', '%2D')}` }
 }
 
 interface Source { label: string; url: string }
@@ -137,6 +138,16 @@ const rules = {
     'It also works the other way: if severe fatigue is possible, the commander must shorten the FDP or lengthen the rest.',
     'The commander first consults all crew members on their alertness and reports every use to the operator. If the change exceeds 1 hour, the operator sends the report to the authority within 28 days.',
     'It cannot be used for planning.',
+  ] },
+  recency: { title: '90-day rule', sources: [
+    at('Recent experience, FCL.060 (b)(1)', 10445, 'as PIC or co-pilot unless he or she has carried out', AIRCREW),
+    at('Up to 120 days, FCL.060 (c)', 10445, 'In the case of commercial air transport, the 90-day period', AIRCREW),
+  ], text: [
+    'To carry passengers or fly commercially as PIC or co-pilot, you need at least 3 take-offs, approaches and landings as pilot flying in the preceding 90 days, in the same type or class or in a full flight simulator (FFS) for it. Flights as pilot monitoring do not count.',
+    'Your roster does not show who will be pilot flying. The app therefore names flights that could count, not flights that will.',
+    'In commercial air transport the 90 days may be extended to 120 days if you fly under the supervision of a type rating instructor or examiner. After that, a training flight with an instructor is required, in the aircraft or an FFS.',
+    'The app counts in UTC days and treats the A320 family and all A330 variants as one type each. Other types are counted separately, also within a class such as single-engine piston.',
+    'Not checked: the extra night landing for a PIC without an instrument rating, and the separate rule for cruise relief co-pilots.',
   ] },
 } satisfies Record<string, Rule>
 export type RuleKey = keyof typeof rules

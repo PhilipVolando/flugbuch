@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { RecencyCard } from './RecencyCard'
+import { Icon } from './ui'
 import { blockTime, endOf, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight } from './model'
 
 const weekday = (date: string) =>
@@ -129,12 +131,18 @@ export function FlightList({ flights, aircraft, defaults, onOpen, onNew, onRetur
         <h1>Flights</h1>
         <button className="primary" onClick={onNew}>New entry</button>
       </header>
-      <section className="hero">
-        <p><small>Total time</small><strong>{formatMinutes(t.total)}</strong></p>
+      <details className="hero">
+        <summary>
+          <span><small>Total time</small><strong>{formatMinutes(t.total)}</strong></span>
+          <span><small>Night</small><b>{formatMinutes(t.night)}</b></span>
+          <span><small>Landings</small><b>{t.landings}</b></span>
+          <Icon name="next" />
+        </summary>
         <dl className="totals">
           {summary.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
-      </section>
+      </details>
+      <RecencyCard flights={flights} aircraft={aircraft} />
       {flights.length === 0 && <p className="hint">No entries yet.</p>}
       {missing.length > 0 && (
         <section className="status">

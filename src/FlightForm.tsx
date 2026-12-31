@@ -75,7 +75,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const [pf, setPf] = useState(flight?.pf)
   // Von Hand gezählte Starts und Landungen. Ältere Einträge ohne PF/PM behalten ihre Werte.
   const [counted, setCounted] = useState<Movements | undefined>(() =>
-    flight?.kind === 'flight' && !flight.draft && (flight.pf === undefined || flight.movementsManual) ? movementsOf(flight) : undefined)
+    flight?.kind === 'fstd' || (flight?.kind === 'flight' && !flight.draft && (flight.pf === undefined || flight.movementsManual)) ? movementsOf(flight) : undefined)
   const [role, setRole] = useState<Role | ''>(() => source && !source.draft
     ? roles.find(([key]) => source[key] > 0)?.[0] ?? ''
     : defaults.role)
@@ -109,7 +109,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const to = airports?.positions[toIcao(f.arr, airports)]
   const night = f.date && block && from && to ? nightMinutes(f.date, f.off, block, from, to) : null
   const dark = f.date && block && from && to ? nightMovements(f.date, f.off, block, from, to) : null
-  const flown = pf ? 1 : 0
+  const flown = pf && f.kind === 'flight' ? 1 : 0 // im Simulator nur von Hand
   const movements: Movements = counted ?? (!airports && flight && flight.pf === pf ? movementsOf(flight) : {
     takeoffsDay: dark?.takeoff ? 0 : flown, takeoffsNight: dark?.takeoff ? flown : 0,
     landingsDay: dark?.landing ? 0 : flown, landingsNight: dark?.landing ? flown : 0,
@@ -222,7 +222,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     } else if (f.kind === 'fstd') {
       if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
       entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
-        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, picName: f.picName.trim(), crew, ...(f.checks?.length && { checks: f.checks }) }
+        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, picName: f.picName.trim(), crew, ...movements, ...(f.checks?.length && { checks: f.checks }) }
       // Mit Kürzel (CP, FO), damit beide beim nächsten Öffnen wieder im richtigen Feld stehen.
       entry.crew = withSecondPilot({ ...entry, operation: 'MP' }, secondName, ownName)
       if (updates.some(u => u.apply && !u.expires)) found.push('A new expiry date is missing.')
@@ -421,7 +421,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                   <button type="button" className="link" onClick={() => setSplit(true)}>Split time between functions</button>}
               </div>}
 
-              {f.kind === 'flight' && <div className="part">
+              {f.kind !== 'duty' && <div className="part">
                 <div className="moves">
                   <span /><small>Day</small><small>Night</small>
                   {([['Take-offs', 'takeoffsDay', 'takeoffsNight'], ['Landings', 'landingsDay', 'landingsNight']] as const).map(([label, day, night]) =>
@@ -431,7 +431,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                       <Stepper label={`${label} night`} value={movements[night] ?? 0} onChange={n => setCounted({ ...movements, [night]: n })} />
                     </Fragment>)}
                 </div>
-                {counted && pf !== undefined
+                {f.kind === 'fstd'
+                  ? <p className="hint">Only as pilot flying in a full flight simulator (FFS). Counts for the 90-day rule, not for your totals.</p>
+                  : counted && pf !== undefined
                   ? <button type="button" className="link" onClick={() => setCounted(undefined)}>Count automatically</button>
                   : <p className={pf === undefined ? 'hint need' : 'hint'}>{pf === undefined ? 'Choose PF or PM to count automatically.' : 'Counted automatically, day or night by the sun.'}</p>}
               </div>}
