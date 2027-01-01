@@ -1,4 +1,4 @@
-import { covers, priceIn, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
+import { covers, extraWays, priceIn, settingsAt, wayKey, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
 import { endOf, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
@@ -46,7 +46,7 @@ export function toursOf(flights: Flight[], homeBase: string, code: (icao: string
 /** Was nur der Mensch weiß. */
 export type Need = 'there' | 'back' | 'hotel' | 'km' | 'meals'
 /** `trip` ist so, wie er zählt. `raw` ist das, was beim Ändern gespeichert wird. */
-export interface Item { trip: Trip; raw: Trip; needs: Need[]; auto: boolean; changed: boolean; arrived: boolean }
+export interface Item { trip: Trip; raw: Trip; needs: Need[]; auto: boolean; changed: boolean; arrived: boolean; extra: number } // extra: Wege, die neben der Zweitwohnung nicht zählen
 export interface Standby { id: string; from: string; to: string }
 
 const isAuto = (t: Trip) => t.id.startsWith('tour-') || t.id.startsWith('standby-')
@@ -67,11 +67,11 @@ export function usualTrip(t: Pick<Tour, 'id' | 'from' | 'to' | 'title' | 'purpos
  * Zur Home Base zählt beim Zug auch ohne Preis die Entfernung. Gefragt wird trotzdem, sonst fehlt das Ticket im Jahresvergleich.
  * Wer in der Nähe wohnt, wird nicht bei jedem Dienst nach dem Busticket gefragt.
  */
-function needsOf(t: Trip, sim: boolean, passes: Pass[], commute: boolean): Need[] {
+function needsOf(t: Trip, sim: boolean, passes: Pass[], commute: boolean, extra: Set<string>): Need[] {
   const price = (leg: Leg, date: string) => !leg.cost && !leg.known &&
     (leg.mode === 'flight' || (leg.mode === 'public' && (t.purpose !== 'base' || commute) && !passes.some(p => covers(p, date.slice(0, 7)))))
   return [
-    ...(price(t.there, t.from) ? ['there' as const] : []), ...(price(t.back, t.to) ? ['back' as const] : []),
+    ...(!extra.has(wayKey(t, 'there')) && price(t.there, t.from) ? ['there' as const] : []), ...(!extra.has(wayKey(t, 'back')) && price(t.back, t.to) ? ['back' as const] : []),
     ...(t.askHotel && !t.hotel ? ['hotel' as const] : []),
     ...(t.purpose !== 'base' && t.km === undefined && [t.there, t.back].some(l => l.mode === 'car') ? ['km' as const] : []),
     ...(sim && t.purpose === 'away' && t.meals === undefined ? ['meals' as const] : []),
@@ -93,7 +93,7 @@ export function buildTrips(expenses: Expense[], flights: Flight[], homeBase: str
   const active = (date: string) => usual(date).commute !== undefined && (usual(date).from ?? '') <= date
   const tours = toursOf(flights, homeBase, code, today, date => usual(date).commute !== false).filter(t => t.done && t.to <= today)
 
-  const list: Omit<Item, 'needs' | 'trip' | 'arrived'>[] = own.map(raw => ({ raw, auto: isAuto(raw), changed: isAuto(raw) }))
+  const list: Omit<Item, 'needs' | 'trip' | 'arrived' | 'extra'>[] = own.map(raw => ({ raw, auto: isAuto(raw), changed: isAuto(raw) }))
   const sims = new Set(tours.filter(t => t.sim).map(t => t.id))
   for (const t of stored.filter(t => t.id.startsWith('tour-') && !tours.some(x => x.id === t.id) && t.state !== 'auto')) list.push({ raw: t, auto: true, changed: true })
   for (const t of tours) {
@@ -104,13 +104,18 @@ export function buildTrips(expenses: Expense[], flights: Flight[], homeBase: str
 
   list.sort((a, b) => (a.raw.from + a.raw.to).localeCompare(b.raw.from + b.raw.to))
   let stayed = false
-  const items = list.map(({ raw, auto, changed }): Item => {
+  const counted = list.map(({ raw, auto, changed }) => {
     const none: Leg = { mode: 'none', cost: 0 }
     const arrived = stayed && !raw.state
     const trip: Trip = { ...raw, ...(arrived && { there: none }), ...(raw.stayed && { back: none }) }
     if (!raw.state) stayed = !!raw.stayed
-    return { raw, trip, auto, changed, arrived, needs: auto && !raw.state ? needsOf(trip, sims.has(raw.id), passes, !!usual(raw.from).commute) : [] }
+    return { raw, trip, auto, changed, arrived }
   })
+  const extra = extraWays(counted.map(i => i.trip), live.filter(e => e.kind === 'room'))
+  const items = counted.map((i): Item => ({
+    ...i, extra: (['there', 'back'] as const).filter(way => extra.has(wayKey(i.trip, way))).length,
+    needs: i.auto && !i.raw.state ? needsOf(i.trip, sims.has(i.raw.id), passes, !!usual(i.raw.from).commute, extra) : [],
+  }))
 
   // Standby nur an Tagen, an denen nichts anderes geplant oder geflogen ist.
   const busy = (date: string) => items.some(i => i.raw.from <= date && date <= i.raw.to) ||

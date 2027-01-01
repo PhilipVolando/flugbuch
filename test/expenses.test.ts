@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { createFullBackup, mergeExpenses, parseBackup } from '../src/backup'
 import { db, saveExpense } from '../src/db'
-import { emptyCost, emptyPass, emptyTrip, mealsFor, laundryCost, legCost, noSettings, phoneShare, toCents, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
+import { emptyCost, emptyPass, emptyRoom, emptyTrip, mealsFor, laundryCost, legCost, noSettings, phoneShare, toCents, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
 import { germany, mealRate } from '../src/mealRates'
 import { connect, sync } from '../src/sync'
 
@@ -48,6 +48,19 @@ test('Tickets werden mit der gesamten Pauschale verglichen, auch mit der fürs A
   expect(year(15_000, 70)).toBe(220 * 3 * 38 + 450_000)
   // Auch ein Ticket ohne Entfernung gehört in den Vergleich.
   expect(yearTotal([trip(), trip({ ...legs('public', 500), km: 0 })], settings, 2026).travel).toBe(3800)
+})
+
+test('Zweitwohnung: 1.000 € je Monat im Jahresschnitt, Stellplatz dazu, eine Heimfahrt je Woche ohne Höchstbetrag', () => {
+  const room = { ...emptyRoom('2026-01'), to: '2026-06', rent: 120_000, parking: 5000, household: true }
+  const cheap = { ...emptyRoom('2026-07'), rent: 90_000, household: true }
+  expect(yearTotal([room], settings, 2026).room).toBe(6 * 105_000)
+  expect(yearTotal([room, cheap], settings, 2026).room).toBe(12 * 100_000 + 6 * 5000)
+  expect(yearTotal([room, cheap], settings, 2026, '2026-07').room).toBe(7 * 100_000 + 6 * 5000)
+  // Montag, 2.3. und Donnerstag, 5.3. liegen in einer Woche, es zählen die teuersten Tickets. Sonntag, 1.3. gehört zur Woche davor.
+  const trips = [trip({ ...legs('flight', 3000), from: '2026-03-01', to: '2026-03-01' }), trip({ ...legs('flight', 5000), from: '2026-03-02', to: '2026-03-03' }), trip({ ...legs('flight', 9000), from: '2026-03-05', to: '2026-03-06' })]
+  expect(yearTotal([...trips, room], settings, 2026).travel).toBe(6000 + 18_000)
+  expect(yearTotal([...trips, { ...room, household: false }], settings, 2026)).toMatchObject({ room: 0, travel: 34_000 })
+  expect(yearTotal([trip({ ...legs('public'), km: 20_000 }), room], settings, 2026).travel).toBe(760_000)
 })
 
 test('Taxi und Carsharing: zur Home Base nur die Entfernung, sonst die Rechnung', () => {

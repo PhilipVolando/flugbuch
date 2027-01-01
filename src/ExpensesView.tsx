@@ -4,9 +4,9 @@ import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
 import { buildTrips, changeTicket, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
 import {
-  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyTrip, inputMoney, isTicket, laundryCost, legCost, mealsFor,
+  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, ROOM_CAP, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyRoom, emptyTrip, hasRoom, inputMoney, isTicket, laundryCost, legCost, mealsFor,
   phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
-  type Cost, type Expense, type Laundry, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
+  type Cost, type Expense, type Laundry, type Leg, type Pass, type Room, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
 import { mealRate, type Rate } from './mealRates'
@@ -309,6 +309,47 @@ function PassForm({ pass, isNew, onClose }: { pass: Pass; isNew: boolean; onClos
   )
 }
 
+function RoomForm({ room, isNew, onClose }: { room: Room; isNew: boolean; onClose: () => void }) {
+  const [r, setR] = useState(room)
+  const [error, setError] = useState('')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (r.household === undefined) return setError('Please answer the question about your own household.')
+    if (r.to && r.to < r.from) return setError('The last month cannot be before the first month.')
+    await store(r)
+    onClose()
+  }
+  const first = Math.min(Number(r.from.slice(0, 4)), Number(localToday().slice(0, 4)) - 3)
+  const last = Math.max(Number((r.to ?? r.from).slice(0, 4)), Number(localToday().slice(0, 4)) + 1)
+  const months = Array.from({ length: 12 * (last - first + 1) }, (_, i) => `${first + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`)
+  const month = (label: string, key: 'from' | 'to') => (
+    <label className="field"><span>{label}</span>
+      <select value={r[key] ?? ''} onChange={e => setR({ ...r, [key]: e.target.value || undefined })}>
+        {key === 'to' && <option value="">Still running</option>}
+        {months.map(m => <option key={m} value={m}>{showMonth(m)}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>{isNew ? 'New second home' : 'Edit second home'}</h2>
+      <p className="hint">A flat or a fixed room near your home base. Single hotel nights belong in the trip.</p>
+      <div className="grid">
+        {month('First month', 'from')}
+        {month('Last month', 'to')}
+        <Money label="Rent and utilities per month (€)" value={r.rent} onChange={rent => setR(old => ({ ...old, rent }))} />
+        <Money label="Parking space per month (€)" value={r.parking} onChange={parking => setR(old => ({ ...old, parking }))} />
+      </div>
+      <Segments label="Do you have your own household where you live, and pay your share of its costs?" value={r.household === undefined ? undefined : r.household ? 'yes' : 'no'}
+        options={[['yes', 'Yes'], ['no', 'No']]} onChange={v => { setError(''); setR({ ...r, household: v === 'yes' }) }} />
+      {r.household === false && <p className="hint bad">Without your own household the second home does not count. Your trips count as before.</p>}
+      {r.household && <p className="hint">Rent and utilities count up to {showMoney(ROOM_CAP)} a month, parking on top. Only one trip home per week counts. Enter furniture under “Add cost”. If the rent changes, end this entry and add a new one.</p>}
+      {error && <p className="errors" role="alert">{error}</p>}
+      <Buttons entry={room} isNew={isNew} onClose={onClose} />
+    </form>
+  )
+}
+
 /** Warum mal die Tickets und mal die Kilometer zählen. */
 const ticketRule = <>
   <p>The tax office compares two amounts for the whole year: everything you paid for trains and public transport, including your Deutschlandticket, and the distance allowance of €0.38 per km for all your ways to the home base. That includes days by car, taxi or car sharing. The higher amount counts, never both. Flight tickets always count on top.</p>
@@ -325,6 +366,8 @@ function HowItCounts() {
       <p>€0.38 per km of the shortest road, one way per trip. Ways without your own car count up to €4,500 a year, unless your tickets cost more. Taxi and car sharing: only the distance. Flight: the tickets you paid in full, plus the way to and from the airports.</p>
       <h3>Training or duty elsewhere</h3>
       <p>What you really paid counts, or €0.30 per driven km with your own car. A meal allowance is possible if you were away for more than 8 hours and your employer paid none.</p>
+      <h3>Second home near your home base</h3>
+      <p>Rent and utilities count up to {showMoney(ROOM_CAP)} a month, parking and necessary furniture on top. Single items above €800 net are usually spread over several years. One trip home per week counts: the flight ticket you paid, or the tickets or km as above, without the €4,500 limit. The app picks the trip with the highest ticket and ignores the others. You need your own household where you live and a work reason for the second home. The tax office may reject a room taken only for comfort.</p>
       <h3>Going home</h3>
       <p>After every trip the app assumes that you went home. If you stayed, open the trip and choose “Stayed there”.</p>
       <h3>The first {showMoney(ALLOWANCE)}</h3>
@@ -342,6 +385,8 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
   const [s, setS] = useState<TravelSettings>({ ...current, commute: current.commute ?? (current.mode === 'flight' ? true : undefined), from: isFirst ? `${today.slice(0, 4)}-01-01` : current.from })
   const owned = tickets.find(p => covers(p, today.slice(0, 7)))
   const [ticket, setTicket] = useState(owned ? { price: priceIn(owned, Number(today.slice(0, 4))), refund: owned.refund } : null)
+  const [room, setRoom] = useState<Room | null>(null)
+  const rooms = all.filter(e => e.kind === 'room').sort((a, b) => b.from.localeCompare(a.from))
   const [error, setError] = useState('')
   const set = (next: Partial<TravelSettings>) => setS(old => ({ ...old, ...next }))
   const from = s.from ?? ''
@@ -363,6 +408,7 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
   }
   const byFlight = s.commute && s.mode === 'flight'
   const airport = s.airport?.trim().toUpperCase() || 'the airport'
+  if (room) return <RoomForm room={room} isNew={!rooms.some(r => r.id === room.id)} onClose={() => { setRoom(null); window.scrollTo(0, 0) }} />
   return (
     <form onSubmit={submit}>
       <header><h1>My way to work</h1></header>
@@ -412,6 +458,17 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
           {s.simElsewhere && <div className="grid"><Place label="Abroad? Airport or city" value={s.simAt} onChange={simAt => set({ simAt })} /></div>}
           <p className="hint">{s.simElsewhere ? 'After each training the app asks whether a meal allowance applies.' : 'Training at your home base counts like a normal duty, without a meal allowance.'}</p>
         </section>
+        {s.commute && <section className="card">
+          <h2>Second home near {homeBase || 'your home base'}</h2>
+          {rooms.length > 0 && <ul className="list">{rooms.map(r => (
+            <li key={r.id}><button type="button" onClick={() => setRoom(r)}>
+              <span className="grow"><strong>{r.to ? `${showMonth(r.from)} – ${showMonth(r.to)}` : `since ${showMonth(r.from)}`}</strong>{!r.household && <small>does not count</small>}</span>
+              <span className="time">{showMoney(r.rent + r.parking)} / month</span>
+            </button></li>
+          ))}</ul>}
+          <button type="button" className="wide" onClick={() => setRoom(emptyRoom(`${today.slice(0, 4)}-01`))}>Add second home</button>
+          <p className="hint">Only if you rent a flat or a fixed room there.</p>
+        </section>}
         <section className="card">
           <h2>Valid from</h2>
           <DateInput label="Valid from" value={from} onChange={from => set({ from })} />
@@ -468,14 +525,14 @@ function NeedCard({ item, rateOf, onOpen }: { item: Item; rateOf: RateOf; onOpen
   )
 }
 
-function StandbyCard({ standby, settings, homeBase }: { standby: Standby; settings: TravelSettings; homeBase: string }) {
+function StandbyCard({ standby, settings, homeBase, room }: { room: boolean; standby: Standby; settings: TravelSettings; homeBase: string }) {
   const trip = usualTrip({ ...standby, title: `Standby ${homeBase}`.trim(), purpose: 'base' }, settings)
   return (
     <li className="card">
       <strong>{trip.title}</strong><small>{period(standby.from, standby.to)} · did you travel there?</small>
       <div className="answers">
-        <button type="button" onClick={() => store({ ...trip, askHotel: true })}>Yes, with hotel</button>
-        <button type="button" onClick={() => store(trip)}>Yes, no hotel</button>
+        {!room && <button type="button" onClick={() => store({ ...trip, askHotel: true })}>Yes, with hotel</button>}
+        <button type="button" onClick={() => store(trip)}>{room ? 'Yes' : 'Yes, no hotel'}</button>
         <button type="button" onClick={() => store({ ...trip, state: 'skip' })}>No</button>
       </div>
     </li>
@@ -540,7 +597,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const row = (i: Item) => (
     <li key={i.raw.id}>
       <button onClick={() => go(i.raw)}>
-        <span className="grow"><strong>{i.raw.title}</strong><small>{[period(i.raw.from, i.raw.to), details(i.trip)].filter(Boolean).join(' · ')}</small></span>
+        <span className="grow"><strong>{i.raw.title}</strong><small>{[period(i.raw.from, i.raw.to), details(i.trip), i.extra > 0 && (i.extra === 2 ? 'both ways not counted, one trip home a week' : 'one way not counted, one trip home a week')].filter(Boolean).join(' · ')}</small></span>
         <span className="time">{paid(i.trip) || !byCar(i.trip) ? showMoney(paid(i.trip)) : 'by km'}</span>
       </button>
     </li>
@@ -565,6 +622,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
         <dl className="totals">
           <div><dt>Travel</dt><dd>{showMoney(sum.travel)}</dd></div>
           <div><dt>Hotels</dt><dd>{showMoney(sum.hotel)}</dd></div>
+          {sum.room > 0 && <div><dt>Second home</dt><dd>{showMoney(sum.room)}</dd></div>}
           <div><dt>Other costs</dt><dd>{showMoney(sum.costs)}</dd></div>
           {sum.applications > 0 && <div><dt>Job applications</dt><dd>{showMoney(sum.applications)}</dd></div>}
         </dl>
@@ -579,7 +637,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
         <h2>Needs you ({open.length + standby.length})</h2>
         <ul className="needs">
           {open.map(i => <NeedCard key={i.raw.id + i.needs.join()} item={i} rateOf={rateOf} onOpen={() => go(i.raw)} />)}
-          {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} />)}
+          {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} room={hasRoom(all.filter(e => e.kind === 'room'), s.from.slice(0, 7))} />)}
         </ul>
       </section>}
       {done.length > 0 && <section><h2>Trips</h2><ul className="list">{done.map(row)}</ul></section>}

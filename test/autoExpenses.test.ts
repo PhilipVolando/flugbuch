@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { buildTrips, changeTicket, toursOf } from '../src/autoExpenses'
-import { emptyPass, emptyTrip, noSettings, settingsAt, yearTotal, type Expense, type Pass, type TravelSettings, type Trip } from '../src/expenses'
+import { emptyPass, emptyRoom, emptyTrip, noSettings, settingsAt, yearTotal, type Expense, type Pass, type TravelSettings, type Trip } from '../src/expenses'
 import { emptyFlight, type Flight } from '../src/model'
 
 let n = 0
@@ -140,4 +140,11 @@ test('Deutschlandticket: läuft bis zum laufenden Monat, Wechsel beendet das alt
   expect([in2027(old), in2027(own)]).toEqual([6680, 5000])
   const next: Pass = { ...fresh, id: 'next', from: '2027-01', to: '2027-12' }
   expect(changeTicket([next], '2026-01', { price: 6300, refund: 0 }, create)).toMatchObject([{ from: '2026-01', to: '2026-12' }])
+})
+
+test('Mit Zweitwohnung wird nur nach den Tickets einer Heimfahrt je Woche gefragt', () => {
+  const room = { ...emptyRoom('2026-03'), household: true }
+  const flights = [...tour('2026-03-02', '2026-03-03'), ...tour('2026-03-05', '2026-03-06')]
+  expect(build([setup, room], flights).items.map(i => [i.needs, i.extra])).toEqual([[[], 2], [['there', 'back'], 0]])
+  expect(build([setup, { ...room, household: false }], flights).items.map(i => i.extra)).toEqual([0, 0])
 })
