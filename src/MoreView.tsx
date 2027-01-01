@@ -51,7 +51,7 @@ export function MoreView({ aircraft, flights, defaults, expiries, start }: {
         {page === 'expenses' && <ExpensesView flights={flights} homeBase={defaults.homeBase ?? ''} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
         {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}
-        {page === 'files' && <BackupView ownName={defaults.ownName ?? ''} />}
+        {page === 'files' && <BackupView defaults={defaults} />}
       </>
     )
   return (

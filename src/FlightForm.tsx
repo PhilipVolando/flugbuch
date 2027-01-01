@@ -12,9 +12,9 @@ import { TimeInput } from './TimeInput'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, nightMovements, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, showDate, toMinutes,
+  aircraftKey, blockTime, categories, categoryOf, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, launchMethods, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, showDate, toMinutes,
   validate, withSecondPilot,
-  type Aircraft, type Defaults, type DutyType, type Expiry, type Flight, type Operation, type Optional, type Role,
+  type Aircraft, type Category, type Defaults, type DutyType, type Expiry, type Flight, type Launch, type Operation, type Optional, type Role,
 } from './model'
 
 const durations = [
@@ -25,6 +25,10 @@ type Duration = (typeof durations)[number][0]
 const movementKeys = ['takeoffsDay', 'takeoffsNight', 'landingsDay', 'landingsNight'] as const
 type Movements = Partial<Pick<Flight, (typeof movementKeys)[number]>>
 const movementsOf = (f: Flight): Movements => Object.fromEntries(movementKeys.map(key => [key, f[key]]))
+
+/** Dauern, die nur die FAA verlangt. Sie werden nie berechnet. */
+const faaTimes = [['solo', 'Solo'], ['instrumentActual', 'Actual instr.'], ['instrumentSimulated', 'Simulated instr.']] as const
+type FaaTime = (typeof faaTimes)[number][0]
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) =>
   <label className="field"><span>{label}</span>{children}</label>
@@ -72,6 +76,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       }))
     : {})
   const [picus, setPicus] = useState(() => flight && picusTime(flight) ? formatMinutes(picusTime(flight)) : '')
+  const [faa, setFaa] = useState(() => Object.fromEntries(faaTimes.map(([key]) =>
+    [key, flight?.[key] ? formatMinutes(flight[key]) : ''])) as Record<FaaTime, string>)
   const [pf, setPf] = useState(flight?.pf)
   // Von Hand gezählte Starts und Landungen. Ältere Einträge ohne PF/PM behalten ihre Werte.
   const [counted, setCounted] = useState<Movements | undefined>(() =>
@@ -123,7 +129,12 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const aircraftId = aircraftKey(registration)
   const stored = flight && !flight.draft && flight.kind === 'flight' && flight.aircraftId === aircraftId ? flight.operation
     : operationOf(aircraftId, plane.icaoType.trim().toUpperCase(), aircraft, flights) ?? (f.draft && f.operation === 'MP' ? 'MP' : undefined)
-  const operation = stored ?? asked
+  // Ebenso die Kategorie, vorbelegt mit Flugzeug. Segelflugzeuge haben keine Operation.
+  const storedCategory = categoryOf(aircraftId, plane.icaoType.trim().toUpperCase(), aircraft)
+  const [askedCategory, setAskedCategory] = useState<Category>('aeroplane')
+  const category = storedCategory ?? askedCategory
+  const sailplane = f.kind === 'flight' && category === 'sailplane'
+  const operation = sailplane ? 'SP_SE' : stored ?? asked
 
   // Die Nachtzeit wird immer berechnet. Nur ohne bekannte Flugplätze lässt sie sich eintragen.
   // Flugzeuge mit zwei Piloten (MP) fliegen in der Regel ganz nach IFR, änderbar.
@@ -215,6 +226,13 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     // Der eigene Name ist im Feld ausgeblendet, bleibt aber gespeichert.
     const ownLines = (f.crew ?? '').split('\n').filter(line => line.trim() && !otherCrew({ ...f, crew: line }, ownName))
     const crew = others === undefined ? (f.crew ?? '').trim() : [others.trim(), ...ownLines].filter(Boolean).join('\n')
+    const faaMinutes: Partial<Record<FaaTime, number>> = {}
+    for (const [key, label] of faaTimes) {
+      if (!faa[key].trim() || f.kind === 'duty' || (f.kind === 'fstd' && key !== 'instrumentSimulated')) continue
+      const value = toMinutes(faa[key])
+      if (value === null) found.push(`${label}: please enter as hours:minutes, for example 1:30.`)
+      else if (value) faaMinutes[key] = value
+    }
     let entry: Flight
     if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
@@ -222,7 +240,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
     } else if (f.kind === 'fstd') {
       if (Boolean(f.off) !== Boolean(f.on)) found.push('Enter both start and end of duty, or neither.')
       entry = { ...emptyFlight(), id: f.id, kind: 'fstd', date: f.date, aircraftId, off: f.off, on: f.on,
-        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, picName: f.picName.trim(), crew, ...movements, ...(f.checks?.length && { checks: f.checks }) }
+        remarks: f.remarks, total: toMinutes(fstdTime) ?? 0, picName: f.picName.trim(), crew, ...movements, ...faaMinutes, ...(f.checks?.length && { checks: f.checks }) }
       // Mit Kürzel (CP, FO), damit beide beim nächsten Öffnen wieder im richtigen Feld stehen.
       entry.crew = withSecondPilot({ ...entry, operation: 'MP' }, secondName, ownName)
       if (updates.some(u => u.apply && !u.expires)) found.push('A new expiry date is missing.')
@@ -237,7 +255,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       if (picusMinutes === null) found.push('PICUS: please enter as hours:minutes, for example 1:30.')
       minutes.copilot += picusMinutes ?? 0
       if (!operation) found.push('Operation is missing. It is asked only once per aircraft.')
-      entry = { ...f, ...minutes, ...movements, pf, movementsManual: counted !== undefined, picus: picusMinutes ?? 0, operation: operation || f.operation, total: block, aircraftId, nightManual: night === null && minutes.night > 0,
+      if (sailplane && !f.launch) found.push('Launch method is missing.')
+      entry = { ...f, solo: undefined, instrumentActual: undefined, instrumentSimulated: undefined, ...faaMinutes, launch: sailplane ? f.launch : undefined,
+        ...minutes, ...movements, pf, movementsManual: counted !== undefined, picus: picusMinutes ?? 0, operation: operation || f.operation, total: block, aircraftId, nightManual: night === null && minutes.night > 0,
         dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), picName: f.picName.trim(),
         flightNumber: f.flightNumber.trim().toUpperCase(), crew, draft: undefined }
       if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
@@ -278,9 +298,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       manufacturer: plane.manufacturer.trim(), type: plane.type.trim(), icaoType: plane.icaoType.trim().toUpperCase(),
       fstd: entry.kind === 'fstd',
       operation: old?.operation ?? (entry.kind === 'flight' ? entry.operation : undefined),
+      category: entry.kind === 'flight' ? category : old?.category,
     }
     if (!old || old.type !== next.type || old.icaoType !== next.icaoType || Boolean(old.fstd) !== next.fstd ||
-        old.operation !== next.operation)
+        old.operation !== next.operation || (old.category ?? 'aeroplane') !== (next.category ?? 'aeroplane'))
       await saveAircraft(next)
   }
 
@@ -364,7 +385,12 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
 
               <div className="part">
                 {lookupText && <p className="hint" role="status">{lookupText}</p>}
-                {f.kind === 'flight' && aircraftId && aircraftId === lastLookup.current && !stored && <Field label="Operation (asked once per aircraft)">
+                {f.kind === 'flight' && aircraftId && aircraftId === lastLookup.current && !storedCategory && !known && !stored && <Field label="Category (asked once per aircraft)">
+                  <select value={askedCategory} onChange={e => setAskedCategory(e.target.value as Category)}>
+                    {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                </Field>}
+                {f.kind === 'flight' && !sailplane && aircraftId && aircraftId === lastLookup.current && !stored && <Field label="Operation (asked once per aircraft)">
                   <select value={asked} onChange={e => setAsked(e.target.value as Operation | '')}>
                     <option value="">Please select</option>
                     {operations.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -382,13 +408,19 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                     <Field label="Report (UTC)">
                       <TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} />
                     </Field>
-                    <Field label="Off-block (UTC)">
+                    <Field label={sailplane ? 'Take-off (UTC)' : 'Off-block (UTC)'}>
                       <TimeInput value={f.off} onChange={off => set({ off })} />
                     </Field>
-                    <Field label="On-block (UTC)">
+                    <Field label={sailplane ? 'Landing (UTC)' : 'On-block (UTC)'}>
                       <TimeInput value={f.on} onChange={on => set({ on })} />
                     </Field>
                   </div>
+                  {sailplane && <Field label="Launch method">
+                    <select value={f.launch ?? ''} onChange={e => set({ launch: (e.target.value || undefined) as Launch | undefined })}>
+                      <option value="">Please select</option>
+                      {launchMethods.map(([key, label]) => <option key={key} value={key}>{label} ({key})</option>)}
+                    </select>
+                  </Field>}
                   {f.scheduled && (f.scheduled.off !== f.off || f.scheduled.on !== f.on) && <p className="hint">Scheduled: {f.scheduled.off} – {f.scheduled.on}</p>}
                   <ActualTimes flight={{ ...f, dep: toIcao(f.dep, airports) }} registration={registration}
                     onUse={({ off, on }) => set({ off, on })}
@@ -399,6 +431,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                     <input value={fstdTime} placeholder="0:00" onChange={e => setFstdTime(e.target.value)} />
                   </Field>}
                   {dutyTimes}
+                  {f.kind === 'fstd' && (defaults.faa || faa.instrumentSimulated) && line('instrumentSimulated', 'Simulated instr.', faa.instrumentSimulated,
+                    value => setFaa({ ...faa, instrumentSimulated: value }))}
                 </div>}
               </div>
 
@@ -414,6 +448,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                   {(role === 'copilot' || picus) && line('picus', 'PICUS', picus, changePicus)}
                   {visible('ifr', Boolean(text.ifr)) && duration('ifr', 'IFR')}
                   {duration('night', 'Night')}
+                  {faaTimes.filter(([key]) => defaults.faa || faa[key]).map(([key, label]) => line(key, label, faa[key], value => setFaa({ ...faa, [key]: value })))}
                 </div>
                 {block > 0 && airports && night === null &&
                   <p className="hint">Night time not calculated: date or airport is missing or unknown. Please enter it, and check day and night below.</p>}

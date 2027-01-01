@@ -17,6 +17,8 @@ export function DefaultsView({ defaults, aircraft }: { defaults: Defaults; aircr
     await saveDefaults({
       ...d,
       ownName: (d.ownName ?? '').trim(),
+      address: (d.address ?? '').trim(),
+      licenceNumber: (d.licenceNumber ?? '').trim(),
       homeBase: toIcao(d.homeBase ?? '', airports),
       flightNumber: '', type: '', registration: '', dep: '', arr: '',
     })
@@ -43,6 +45,13 @@ export function DefaultsView({ defaults, aircraft }: { defaults: Defaults; aircr
         <label className="field"><span>Your name (left out of the crew list)</span>
           <input value={d.ownName ?? ''} placeholder="First name Last name" onChange={e => set({ ownName: e.target.value })} />
         </label>
+        <label className="field"><span>Licence number</span>
+          <input value={d.licenceNumber ?? ''} autoCorrect="off" spellCheck={false} onChange={e => set({ licenceNumber: e.target.value })} />
+        </label>
+        <label className="field"><span>Address</span>
+          <textarea rows={2} value={d.address ?? ''} onChange={e => set({ address: e.target.value })} />
+        </label>
+        <p className="hint">Name, licence number and address are printed on the cover of the exported logbook.</p>
       </section>
       <section className="card">
         <h2>New flights</h2>
@@ -81,6 +90,9 @@ export function DefaultsView({ defaults, aircraft }: { defaults: Defaults; aircr
               <input type="checkbox" checked={!hidden.includes(key)} onChange={() => toggle(key)} /> {label}
             </label>
           ))}
+          <label>
+            <input type="checkbox" checked={Boolean(d.faa)} onChange={() => set({ faa: !d.faa })} /> FAA: solo and instrument time
+          </label>
         </div>
       </section>
       <button className="primary wide">Save</button>

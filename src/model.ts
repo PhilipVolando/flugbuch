@@ -3,6 +3,16 @@ export const operations = [
 ] as const
 export type Operation = (typeof operations)[number][0]
 
+/** Kategorie des Luftfahrzeugs. Fehlt sie, gilt Flugzeug. */
+export const categories = [['aeroplane', 'Aeroplane'], ['tmg', 'Touring motor glider (TMG)'], ['sailplane', 'Sailplane']] as const
+export type Category = (typeof categories)[number][0]
+
+/** Startarten für Segelflugzeuge mit den Kürzeln aus NfL 2021-2-602. */
+export const launchMethods = [
+  ['W', 'Winch'], ['F', 'Aerotow'], ['A', 'Car tow'], ['E', 'Self-launch'], ['G', 'Bungee'],
+] as const
+export type Launch = (typeof launchMethods)[number][0]
+
 export interface Synced {
   id: string
   updatedAt: string // ISO, UTC. Beim Zusammenführen gewinnt der neuere Stand.
@@ -50,6 +60,11 @@ export interface Flight extends Synced {
   picus?: number // Teil der Co-pilot-Zeit, der als PICUS zählt
   dual: number
   instructor: number
+  launch?: Launch // nur bei Segelflugzeugen
+  // Nur für die FAA (14 CFR 61.51). IFR-Zeit ist etwas anderes als Zeit allein nach Instrumenten.
+  solo?: number
+  instrumentActual?: number
+  instrumentSimulated?: number
   remarks: string
   report?: string // Dienstbeginn (Check-in), HH:MM UTC
   checks?: ('lpc' | 'opc')[] // nur bei kind 'fstd': bestandene Checks
@@ -72,6 +87,7 @@ export interface Aircraft extends Synced {
   icaoType: string // Typ nach ICAO Doc 8643, zum Beispiel A339
   fstd?: boolean // Simulator statt Flugzeug
   operation?: Operation // gilt für neue Flüge mit diesem Flugzeug
+  category?: Category
 }
 
 /** Nachweis mit Ablaufdatum: Medical, Rating, Sprachlevel oder anderes. */
@@ -112,6 +128,9 @@ export interface Defaults extends Synced {
   dep: string
   arr: string
   ownName?: string // wird in der Crew-Liste ausgelassen
+  address?: string // steht wie die Lizenznummer auf dem Deckblatt des Exports
+  licenceNumber?: string
+  faa?: boolean // Felder für die FAA im Flugeintrag zeigen
   hidden?: Optional[] // ausgeblendete Felder
   homeBase?: string // ICAO-Code, zugleich Abflugort neuer Flüge
   // Werte, die EASA dem Betreiber überlässt, in Minuten. Fehlt einer, gilt operatorDefaults und er ist nicht bestätigt.
@@ -184,6 +203,10 @@ export function operationOf(id: string, icaoType: string, aircraft: Aircraft[], 
       if (found) return found
     }
 }
+
+/** Kategorie wie beim Flugzeug hinterlegt, sonst wie bei anderen eigenen Flugzeugen desselben Typs. */
+export const categoryOf = (id: string, icaoType: string, aircraft: Aircraft[]): Category | undefined =>
+  aircraft.find(a => a.id === id)?.category ?? (icaoType ? aircraft.find(a => a.icaoType === icaoType && a.category && !a.fstd)?.category : undefined)
 
 export const aircraftKey = (registration: string) =>
   registration.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -292,6 +315,7 @@ export function validate(f: Flight): string[] {
   const parts: [string, number][] = [
     ['Night', f.night], ['IFR', f.ifr], ['PIC', f.pic],
     ['Co-pilot', f.copilot], ['Dual', f.dual], ['Instructor', f.instructor],
+    ['Solo', f.solo ?? 0], ['Instrument', (f.instrumentActual ?? 0) + (f.instrumentSimulated ?? 0)],
   ]
   for (const [name, value] of parts)
     if (value > f.total) errors.push(`${name} time is longer than the total time.`)

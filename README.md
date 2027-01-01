@@ -16,7 +16,8 @@ npm run build    # Ausgabe in dist/
 - Langes Drücken auf einen Flug legt den Rückflug an
 - Weltkarte der geflogenen Strecken
 - Standardwerte für neue Flüge, einzelne Felder ausblendbar
-- PDF-Export nach AMC1 FCL.050 mit Seitensummen, PICUS-Spalte und Unterschriften (`src/exportPdf.ts`)
+- PDF-Export mit Seitensummen und Unterschriften, wählbar nach EASA (Flugzeug, SPL), NfL 2021-2-602, Großbritannien, Schweiz, Irland und FAA (`formats` in `src/exportPdf.ts`)
+- Kategorie je Luftfahrzeug (Flugzeug, TMG, Segelflugzeug), Startart bei Segelflugzeugen, Felder für die FAA einschaltbar
 - Ablaufdaten für Medical, Ratings, Sprachlevel und anderes mit Hinweis beim Öffnen
 - Verlauf jeder EASA-Grenze als Graph (Limits, Karte antippen)
 - Crew-Liste, Statistik und EASA-Grenzen für Flugzeit, Dienstzeit, FDP und Ruhe (siehe `src/limits.ts`)

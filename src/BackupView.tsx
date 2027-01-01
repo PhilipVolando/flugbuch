@@ -4,9 +4,10 @@ import { ExportLogbook } from './ExportLogbook'
 import { ImportLogbook } from './ImportLogbook'
 import { saveFile } from './saveFile'
 import { syncSoon } from './sync'
+import type { Defaults } from './model'
 import { createFullBackup, mergeBackup, mergeExpenses, mergeSignatures, parseBackup } from './backup'
 
-export function BackupView({ ownName }: { ownName: string }) {
+export function BackupView({ defaults }: { defaults: Defaults }) {
   const [message, setMessage] = useState('')
 
   async function save() {
@@ -49,7 +50,7 @@ export function BackupView({ ownName }: { ownName: string }) {
       </section>
       <section className="card">
         <h2>Export logbook</h2>
-        <ExportLogbook ownName={ownName} />
+        <ExportLogbook defaults={defaults} />
       </section>
       <section className="card">
         <h2>Backup file</h2>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { saveAircraft, saveFlight } from './db'
-import { operationOf, operations, variantName, type Aircraft, type Flight, type Operation } from './model'
+import { categories, operationOf, operations, variantName, type Aircraft, type Category, type Flight, type Operation } from './model'
 import { syncSoon } from './sync'
 
 function AircraftForm({ aircraft, operation, variants, flights, onClose }: {
@@ -35,7 +35,12 @@ function AircraftForm({ aircraft, operation, variants, flights, onClose }: {
           <input value={a.type} list="variants" placeholder="A330-900" onChange={e => setA({ ...a, type: e.target.value })} />
           <datalist id="variants">{variants.map(v => <option key={v} value={v} />)}</datalist>
         </label>
-        {!a.fstd && <label className="field"><span>Operation</span>
+        {!a.fstd && <label className="field"><span>Category</span>
+          <select value={a.category ?? 'aeroplane'} onChange={e => setA({ ...a, category: e.target.value as Category })}>
+            {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>}
+        {!a.fstd && a.category !== 'sailplane' && <label className="field"><span>Operation</span>
           <select value={a.operation ?? ''} onChange={e => setA({ ...a, operation: (e.target.value || undefined) as Operation | undefined })}>
             {!a.operation && <option value="">Please select</option>}
             {operations.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
