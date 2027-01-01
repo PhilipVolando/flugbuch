@@ -1,4 +1,4 @@
-import { covers, germanMeals, priceIn, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
+import { covers, priceIn, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
 import { endOf, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
@@ -59,6 +59,7 @@ export function usualTrip(t: Pick<Tour, 'id' | 'from' | 'to' | 'title' | 'purpos
   return {
     id: t.id, updatedAt: '', kind: 'trip', from: t.from, to: t.to, title: t.title, purpose, there: leg(), back: leg(), hotel: 0, other: 0, note: '',
     ...(t.sim && purpose === 'away' && s.simKm !== undefined && { km: s.simKm }),
+    ...(t.sim && purpose === 'away' && s.simAt && { mealsAt: s.simAt }),
   }
 }
 
@@ -125,8 +126,6 @@ export function buildTrips(expenses: Expense[], flights: Flight[], homeBase: str
   }
   return { items: items.reverse(), standby: standby.reverse() }
 }
-
-export const mealsFor = (t: Trip) => germanMeals(t.from, t.to)
 
 const monthBefore = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 2, 1)).toISOString().slice(0, 7)
 

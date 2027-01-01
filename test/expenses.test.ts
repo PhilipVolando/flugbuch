@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { createFullBackup, mergeExpenses, parseBackup } from '../src/backup'
 import { db, saveExpense } from '../src/db'
-import { emptyCost, emptyPass, emptyTrip, germanMeals, laundryCost, legCost, noSettings, phoneShare, toCents, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
+import { emptyCost, emptyPass, emptyTrip, mealsFor, laundryCost, legCost, noSettings, phoneShare, toCents, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
+import { germany, mealRate } from '../src/mealRates'
 import { connect, sync } from '../src/sync'
 
 const settings: TravelSettings = { ...noSettings, km: 100 }
@@ -67,8 +68,12 @@ test('Weiterfahrt vom Zielflughafen zählt mit, bis 2025 gemeinsam für die erst
   expect(yearTotal([trip({ there, back: there, purpose: 'away' })], s, 2026).travel).toBe(2 * 27 * 30)
 })
 
-test('Verpflegungspauschale im Inland', () => {
-  expect([germanMeals('2026-03-01', '2026-03-01'), germanMeals('2026-03-01', '2026-03-02'), germanMeals('2026-03-28', '2026-03-30')]).toEqual([1400, 2800, 5600])
+test('Verpflegungspauschale im Inland und nach Ort', () => {
+  const sum = (from: string, to: string, rate = germany) => mealsFor({ from, to }, rate)
+  expect([sum('2026-03-01', '2026-03-01'), sum('2026-03-01', '2026-03-02'), sum('2026-03-28', '2026-03-30')]).toEqual([1400, 2800, 5600])
+  const iata = { AMS: 'EHAM', JFK: 'KJFK', MUC: 'EDDM' }
+  expect(['', 'MUC', 'JFK', 'KSEA', 'NYC', 'XXX'].map(p => mealRate(p, '2026-05-01', iata)?.full)).toEqual([2800, 2800, 6600, 5900, 6600, undefined])
+  expect(mealRate('AMS', '2024-05-01', iata)).toBeUndefined()
   expect(yearTotal([trip({ purpose: 'away', ...legs('none'), meals: 5600 })], settings, 2026)).toMatchObject({ costs: 5600, total: 5600 })
 })
 

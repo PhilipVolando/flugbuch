@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildTrips, changeTicket, mealsFor, toursOf } from '../src/autoExpenses'
+import { buildTrips, changeTicket, toursOf } from '../src/autoExpenses'
 import { emptyPass, emptyTrip, noSettings, settingsAt, yearTotal, type Expense, type Pass, type TravelSettings, type Trip } from '../src/expenses'
 import { emptyFlight, type Flight } from '../src/model'
 
@@ -95,7 +95,7 @@ test('Simulator: auswärts mit Frage nach der Verpflegung, an der Home Base ohne
   const flights = [sim('2026-06-01'), sim('2026-06-02')]
   const away = build([setup], flights).items
   expect(away.map(i => i.needs)).toEqual([['there', 'back', 'meals']])
-  expect(mealsFor(away[0].trip)).toBe(2800)
+  expect(build([{ ...setup, simAt: 'AMS' }], flights).items[0].trip.mealsAt).toBe('AMS')
   expect(build([{ ...setup, simElsewhere: false }], flights).items[0]).toMatchObject({ trip: { purpose: 'base' }, needs: ['there', 'back'] })
   const local = build([{ ...setup, commute: false, mode: 'car', km: 5, simKm: 20 }], flights).items
   expect(local.map(i => [i.trip.km, i.needs])).toEqual([[20, ['meals']], [20, ['meals']]])

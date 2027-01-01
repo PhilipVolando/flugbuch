@@ -1,3 +1,4 @@
+import type { Rate } from './mealRates'
 import type { Synced } from './model'
 
 /** Alle Beträge in Cent, alle Entfernungen in vollen Kilometern für die einfache Strecke. */
@@ -28,6 +29,7 @@ export interface Trip extends Synced {
   hotel: number
   other: number
   meals?: number // Verpflegungspauschale, soweit nicht steuerfrei erstattet
+  mealsAt?: string // Ort für den Satz, ohne Angabe Deutschland
   note: string
   // Nur bei Einträgen aus Logbuch und Kalender, siehe autoExpenses.ts
   state?: 'skip' | 'auto' // nicht zählen, oder die Änderungen verwerfen
@@ -64,6 +66,7 @@ export interface TravelSettings extends Synced {
   airport?: string
   simElsewhere?: boolean
   simKm?: number // Wohnung bis Simulator
+  simAt?: string // Flughafen in der Nähe, wenn er im Ausland steht
 }
 
 /** Zeitkarte wie das Deutschlandticket, Beträge je Monat. */
@@ -110,10 +113,10 @@ export function legCost(leg: Leg, purpose: Purpose): number {
   return ways.reduce((sum, w) => sum + (w && counts(w.mode) ? w.cost : 0), counts(leg.mode) ? leg.cost : 0)
 }
 
-/** Verpflegungspauschale im Inland, § 9 Abs. 4a EStG: 14 € am An- und Abreisetag oder an einem Tag über 8 Stunden, sonst 28 €. */
-export const germanMeals = (from: string, to: string) => {
-  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
-  return days === 1 ? 1400 : 2800 + (days - 2) * 2800
+/** Verpflegungspauschale, § 9 Abs. 4a EStG: kleiner Satz am An- und Abreisetag oder an einem Tag über 8 Stunden, sonst der volle. */
+export const mealsFor = (t: Pick<Trip, 'from' | 'to'>, rate: Rate) => {
+  const days = Math.round((Date.parse(t.to) - Date.parse(t.from)) / 86_400_000) + 1
+  return days === 1 ? rate.part : 2 * rate.part + (days - 2) * rate.full
 }
 
 /** Beträge, die Finanzämter meist ohne Nachweis hinnehmen. Einen Anspruch darauf gibt es nicht. */

@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
-import { buildTrips, changeTicket, mealsFor, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
+import { buildTrips, changeTicket, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
 import {
-  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyTrip, germanMeals, inputMoney, isTicket, laundryCost, legCost,
+  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyTrip, inputMoney, isTicket, laundryCost, legCost, mealsFor,
   phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
   type Cost, type Expense, type Laundry, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
+import { mealRate, type Rate } from './mealRates'
 import { showDate, type Flight } from './model'
 import { loadAirports } from './night'
 import { syncSoon } from './sync'
@@ -53,6 +54,14 @@ function Segments<T extends string>({ label, value, options, onChange }: { label
   )
 }
 const modes: [TravelMode, string][] = [['flight', 'Flight'], ['public', 'Train, bus'], ['car', 'Car'], ['shared', 'Taxi'], ['none', 'None']]
+type RateOf = (place: string, date: string) => Rate | undefined
+function Place({ label, value, onChange }: { label: string; value?: string; onChange: (v?: string) => void }) {
+  return (
+    <label className="field"><span>{label}</span>
+      <input value={value ?? ''} placeholder="Germany" maxLength={4} autoCapitalize="characters" autoCorrect="off" spellCheck={false} onChange={e => onChange(e.target.value.trim().toUpperCase() || undefined)} />
+    </label>
+  )
+}
 const ways: [WayMode, string][] = [['public', 'Public transport'], ['car', 'Car'], ['shared', 'Taxi, sharing']]
 
 function WaySelect({ label, value, none, onChange }: { label: string; value?: WayMode; none?: boolean; onChange: (m?: WayMode) => void }) {
@@ -106,11 +115,12 @@ function Buttons({ entry, isNew, onClose }: { entry: Expense; isNew: boolean; on
   )
 }
 
-function TripForm({ trip, settings, isNew, item, onClose }: { trip: Trip; settings: TravelSettings; isNew: boolean; item?: Item; onClose: () => void }) {
+function TripForm({ trip, settings, isNew, item, rateOf, onClose }: { rateOf: RateOf; trip: Trip; settings: TravelSettings; isNew: boolean; item?: Item; onClose: () => void }) {
   const [t, setT] = useState(trip)
   const [mealsKey, setMealsKey] = useState(0)
   const [error, setError] = useState('')
   const auto = !!item?.auto
+  const rate = rateOf(t.mealsAt ?? '', t.from)
   const leg = (key: 'there' | 'back', change: Partial<Leg>) => setT(old => ({ ...old, [key]: { ...old[key], ...change } }))
   const legs = [...(item?.arrived ? [] : [t.there]), ...(t.stayed ? [] : [t.back])]
   const needsKm = legs.some(l => l.mode === 'car' || ((l.mode === 'public' || l.mode === 'shared') && t.purpose === 'base'))
@@ -158,15 +168,16 @@ function TripForm({ trip, settings, isNew, item, onClose }: { trip: Trip; settin
           <Money label="Other travel costs (€)" value={t.other} onChange={other => setT(old => ({ ...old, other }))} />
           {t.purpose !== 'base' && <Money key={mealsKey} label="Meal allowance (€)" value={t.meals ?? 0} known={t.meals !== undefined}
             onChange={(meals, known) => setT(old => ({ ...old, meals: known ? meals : undefined }))} />}
+          {t.purpose !== 'base' && <Place label="Meals abroad: airport or city" value={t.mealsAt} onChange={mealsAt => setT(old => ({ ...old, mealsAt }))} />}
           <label className="field"><span>Note</span><input value={t.note} onChange={e => setT({ ...t, note: e.target.value })} /></label>
         </div>
         {t.purpose !== 'base' && t.from && t.to >= t.from && <>
-          <button type="button" className="wide" onClick={() => { setT(old => ({ ...old, meals: mealsFor(old) })); setMealsKey(k => k + 1) }}>
-            Use German meal allowance: {showMoney(germanMeals(t.from, t.to))}
-          </button>
-          <p className="hint">
-            Only if your employer paid no allowance for these days{t.from === t.to && ' and you were away for more than 8 hours'}. Take off €5.60 for each breakfast you were given. Other countries have other rates.
-          </p>
+          {rate && <button type="button" className="wide" onClick={() => { setT(old => ({ ...old, meals: mealsFor(old, rate) })); setMealsKey(k => k + 1) }}>
+            Use meal allowance for {t.mealsAt || 'Germany'}: {showMoney(mealsFor(t, rate))}
+          </button>}
+          {rate ? <p className="hint">
+            Only if your employer paid no allowance for these days{t.from === t.to && ' and you were away for more than 8 hours'}. Take off {showMoney(rate.full / 5)} for each breakfast you were given.
+          </p> : <p className="hint bad">No official rate found for {t.mealsAt} in {t.from.slice(0, 4)}. Check the code or enter the amount yourself.</p>}
         </>}
         {shared && <p className="hint">On the way to your home base a taxi or shared car counts with the distance, not with the bill.</p>}
         <p className="hint">Enter only what you paid yourself and did not get back.</p>
@@ -398,6 +409,7 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
         <section className="card">
           <Segments label="Where is your simulator training?" value={s.simElsewhere ? 'else' : 'base'} options={[['base', 'At my home base'], ['else', 'Elsewhere']]} onChange={v => set({ simElsewhere: v === 'else' })} />
           {s.simElsewhere && s.mode === 'car' && <div className="grid"><Km label="Home to simulator, one way (km)" required value={s.simKm} onChange={simKm => set({ simKm })} /></div>}
+          {s.simElsewhere && <div className="grid"><Place label="Abroad? Airport or city" value={s.simAt} onChange={simAt => set({ simAt })} /></div>}
           <p className="hint">{s.simElsewhere ? 'After each training the app asks whether a meal allowance applies.' : 'Training at your home base counts like a normal duty, without a meal allowance.'}</p>
         </section>
         <section className="card">
@@ -416,10 +428,11 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
 const needText: Record<Need, string> = { there: 'ticket missing', back: 'ticket missing', hotel: 'hotel missing', km: 'distance missing', meals: 'meal allowance?' }
 
 /** Eine Fahrt, zu der noch etwas fehlt, mit Feldern nur für das Fehlende. */
-function NeedCard({ item, onOpen }: { item: Item; onOpen: () => void }) {
+function NeedCard({ item, rateOf, onOpen }: { item: Item; rateOf: RateOf; onOpen: () => void }) {
   const { raw, trip, needs } = item
   const [v, setV] = useState<{ there?: number; back?: number; hotel?: number; km?: number }>({})
   const fields = needs.filter(n => n !== 'meals')
+  const rate = rateOf(trip.mealsAt ?? '', trip.from)
   async function submit(e: FormEvent) {
     e.preventDefault()
     await store({
@@ -446,7 +459,8 @@ function NeedCard({ item, onOpen }: { item: Item; onOpen: () => void }) {
       {needs.includes('meals') && <>
         <p className="hint">{raw.from === raw.to ? 'Were you away for more than 8 hours, and did your employer pay no meal allowance?' : 'Did you stay overnight, and did your employer pay no meal allowance?'}</p>
         <div className="answers">
-          <button type="button" onClick={() => store({ ...raw, meals: mealsFor(trip) })}>Yes, count {showMoney(mealsFor(trip))}</button>
+          {rate ? <button type="button" onClick={() => store({ ...raw, meals: mealsFor(trip, rate) })}>Yes, count {showMoney(mealsFor(trip, rate))}</button>
+            : <button type="button" onClick={onOpen}>Yes, enter amount</button>}
           <button type="button" onClick={() => store({ ...raw, meals: 0 })}>No</button>
         </div>
       </>}
@@ -483,8 +497,10 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const [year, setYear] = useState(Number(today.slice(0, 4)))
   const [page, setPage] = useState<Entry | 'setup' | null>(null)
   const [iata, setIata] = useState<Record<string, string>>({})
+  const [toIcao, setToIcao] = useState<Record<string, string>>({})
+  const rateOf: RateOf = (place, date) => mealRate(place, date, toIcao)
   useEffect(() => {
-    loadAirports().then(a => setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))), () => {})
+    loadAirports().then(a => { setToIcao(a.iata); setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))) }, () => {})
   }, [])
   const code = (icao: string) => iata[icao] ?? icao
   const built = useMemo(() => all && buildTrips(all, flights, homeBase, icao => iata[icao] ?? icao, today), [all, flights, homeBase, iata, today])
@@ -501,7 +517,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
     return <>
       {back('Work expenses', close)}
       {page === 'setup' ? <Setup all={all} homeBase={homeBase && code(homeBase)} onClose={close} />
-        : page.kind === 'trip' ? <TripForm trip={page} settings={settingsAt(settings, page.from)} isNew={isNew} item={item} onClose={close} />
+        : page.kind === 'trip' ? <TripForm trip={page} settings={settingsAt(settings, page.from)} rateOf={rateOf} isNew={isNew} item={item} onClose={close} />
         : page.kind === 'pass' ? <PassForm pass={page} isNew={isNew} onClose={close} />
         : <CostForm cost={page} isNew={isNew} onClose={close} />}
     </>
@@ -562,7 +578,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
       {open.length + standby.length > 0 && <section>
         <h2>Needs you ({open.length + standby.length})</h2>
         <ul className="needs">
-          {open.map(i => <NeedCard key={i.raw.id + i.needs.join()} item={i} onOpen={() => go(i.raw)} />)}
+          {open.map(i => <NeedCard key={i.raw.id + i.needs.join()} item={i} rateOf={rateOf} onOpen={() => go(i.raw)} />)}
           {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} />)}
         </ul>
       </section>}

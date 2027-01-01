@@ -1,0 +1,53 @@
+/*
+ * Pauschbeträge für Verpflegungsmehraufwendungen 2026 in Euro: voller Tag, dann An- und Abreisetag oder mehr als 8 Stunden.
+ * Quelle: BMF-Schreiben vom 5.12.2025, GZ IV C 5 - S 2353/00094/007/012; Inland § 9 Abs. 4a EStG.
+ * Schlüssel ist der Anfang des ICAO-Codes, der längste passende gilt. Städte mit eigenem Satz stehen mit ganzem Code da.
+ */
+const rates2026 = `
+ED ET 28 14
+HE 50 33|HA 44 29|FG LC SA 42 28|LA OI UA UK LZ FMM FMN FMS VN 33 22|DA 47 32|FN 40 27|UD 29 20|UB HR HT FI SC 44 29
+Y 57 38|YSCB 74 49|OB HK ZB ZG ZH ZL ZP ZS ZU ZW ZY GO EY 48 32|ZBAA ZBAD 57 38|VHHH 83 56
+VG SL DG HH MG MN LD EV 46 31|TB 54 36|FE FC 53 36|EB LL LM AY GU 59 40|DB FB GB DT SU MM 40 27|VQ LW LY 27 18|LQ LP LH LK 32 21
+SB SD SI SJ SN SS SW 46 31|SBBR 51 34|SBGL SBRJ 69 46|WBSB WA WI WQ WR HU UG 45 30|LB LR LJ GV FL 38 25|DF MK RK EE NSFA SG 39 26|MH OJ GF 57 38
+MR DI 60 40|EK BG EN 75 50|MD LO 50 33|HB 58 39|HD 77 52|SE 27 18|MS GL FZ 65 44|NF GG 32 21|NFT 29 20|EF C 54 36|CYOW 62 41|CYVR 63 42
+LF FME FMCZ TF SO NT NW 53 36|LFPG LFPO LFPB 58 39|FO EI OO 64 43|LG VC GC VT DX WM WBG WBK VV FP 36 24|LGAV 40 27
+VA VE VI VO 22 15|VOBL 42 28|VECC 32 21|VABB 53 36|VIDP 46 31|BI 62 41|LI FT GA DR VD 42 28|LIRF LIRA 48 32
+RJ RO 33 22|RJTT RJAA 50 33|FK OE 56 37|OEJN 57 38|UCF 35 24|OT OM 81 54|SK LE GE EP 34 23|BK 24 16|MU HJ PTRO FQ RC SV 51 34
+OK FV EL 63 42|VL GQ 35 24|FX 28 19|OL 69 46|FW OP MP RP PT GM 41 28|VR LS 70 47|LSZB 82 55|PK 45 30|LU 26 17|LN DN EG SP LX MB MW TX 52 35
+LYPG LYTV 32 21|VY ZM 23 16|FY 28 19|NZ EH TN 58 39|EPWA EPMO 40 27
+UE UH UI UL UN UO UR US UU UW UMKK 28 19|UUEE UUDD UUWW 30 20|UM 21 14|ES 66 44|WS 71 48|LEMD 42 28|LEPA 44 29
+FA 29 20|FACT 33 22|FAOR FALA 36 24|UTA 28 19|UTD 27 18|UT 32 21|TT TA TD TG TK TL TV SY SM 66 44|LT 24 16|LTAC 32 21|LTBJ 44 29
+K PA PH TI TJ 59 40|KATL 77 52|KBOS 63 42|KORD KMDW 65 44|KIAH KHOU 62 41|KLAX 64 43|KMIA 65 44|KJFK KLGA 66 44|KSFO 59 40|KIAD KDCA 66 44
+EGLL EGKK EGLC EGSS EGGW 66 44|MY MZ FS MT OR OA OS OY 63 42
+`
+
+/** Stadtcodes, die für mehrere Flughäfen stehen. */
+const cities: Record<string, string> = {
+  YTO: 'CYYZ', NYC: 'KJFK', WAS: 'KIAD', CHI: 'KORD', LON: 'EGLL', PAR: 'LFPG', MIL: 'LIMC', ROM: 'LIRF', TYO: 'RJTT', OSA: 'RJBB',
+  SAO: 'SBGR', RIO: 'SBGL', BUE: 'SAEZ', MOW: 'UUEE', SEL: 'RKSI', BJS: 'ZBAA', STO: 'ESSA', TCI: 'GCTS', BER: 'EDDB',
+}
+
+/** Beträge in Cent. */
+export interface Rate { full: number; part: number }
+const table = new Map<string, Rate>()
+for (const entry of rates2026.trim().split(/[|\n]/)) {
+  const words = entry.split(' ')
+  const [full, part] = words.splice(-2).map(n => Number(n) * 100)
+  for (const code of words) table.set(code, { full, part })
+}
+
+export const germany: Rate = { full: 2800, part: 1400 }
+
+/** Amtlicher Satz für einen Ort (IATA- oder ICAO-Code). Ohne Ort gilt das Inland. Ohne Ergebnis für andere Jahre als 2026 und unbekannte Orte. */
+export function mealRate(place: string, date: string, iata: Record<string, string>): Rate | undefined {
+  const key = place.trim().toUpperCase()
+  if (!key) return germany
+  const icao = cities[key] ?? iata[key] ?? (key.length === 4 ? key : '')
+  if (/^E[DT]/.test(icao)) return germany
+  if (!date.startsWith('2026-')) return undefined
+  for (let n = icao.length; n > 0; n--) {
+    const rate = table.get(icao.slice(0, n))
+    if (rate) return rate
+  }
+  return undefined
+}
