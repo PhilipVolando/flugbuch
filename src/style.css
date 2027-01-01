@@ -352,6 +352,8 @@ input::-webkit-date-and-time-value { text-align: left; }
 .leg strong { color: var(--brand); font-variant-numeric: tabular-nums; }
 .cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
 .cells.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.cells.onward { margin-bottom: 14px; }
+.cells.onward .date { width: 100%; }
 .cells > * { margin: 0 !important; }
 .cells .field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
 .cells .field input { font-size: 1.15rem; }

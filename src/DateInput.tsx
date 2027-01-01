@@ -7,8 +7,8 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
 const at = (year: number, month: number, day: number) => new Date(Date.UTC(year, month, day))
 
 /** Datum mit eigenem Kalender. Das Feld des Browsers richtet sich nach dem Gerät und zeigt sonst Monat/Tag/Jahr. */
-export function DateInput({ label, value, disabled, onChange }: {
-  label: string; value: string; disabled?: boolean; onChange: (value: string) => void
+export function DateInput({ label, value, near, disabled, onChange }: {
+  label: string; value: string; near?: string; disabled?: boolean; onChange: (value: string) => void
 }) {
   const [shown, setShown] = useState<Date>() // Monat im geöffneten Kalender
   const box = useRef<HTMLDivElement>(null)
@@ -25,7 +25,7 @@ export function DateInput({ label, value, disabled, onChange }: {
   }, [open])
 
   function toggle() {
-    const start = new Date(`${value || today}T00:00Z`)
+    const start = new Date(`${value || near || today}T00:00Z`)
     setShown(open ? undefined : at(start.getUTCFullYear(), start.getUTCMonth(), 1))
   }
   function pick(day: string) {

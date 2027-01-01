@@ -108,8 +108,13 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
   const updates = f.date ? newChecks.flatMap(c => proposeUpdates(c, f.date, plane.icaoType, expiries))
     .map((u): Update => ({ ...u, ...changed[u.expiry.id] })) : []
 
+  // Zweite Strecke einer Positionierung mit Zwischenstopp. Sie wird ein eigener Eintrag, weil Ruhezeit und Spesensatz am Stopp zählen.
+  const [onward, setOnward] = useState<Flight>()
+  const setNext = (patch: Partial<Flight>) => setOnward(old => old && { ...old, ...patch })
+  const next = onward && isPositioning(f) ? { ...onward, dep: f.arr } : undefined
+
   // Passt eine Positionierung nach Ort und Zeit zwischen die übrigen Strecken?
-  const misfit = (() => {
+  const misfitOf = (f: Flight, legs: Flight[]) => {
     if (!isPositioning(f) || !f.date || !f.off || !f.on) return ''
     const start = `${f.date}T${f.off}`, end = endOf(f)
     const near = legs.filter(l => l.kind !== 'fstd' && l.off && l.on && l.dep && l.arr)
@@ -117,7 +122,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
     if (clash) return `This overlaps with ${clash.dep} – ${clash.arr}, ${showDate(clash.date)}, ${clash.off} – ${clash.on}.`
     const before = near.filter(l => endOf(l) <= start).sort((a, b) => endOf(a).localeCompare(endOf(b))).at(-1)
     return before && before.arr !== toIcao(f.dep, airports) ? `Before this time you last arrived at ${before.arr}, not at ${toIcao(f.dep, airports)}. Please check day and time.` : ''
-  })()
+  }
 
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
   const block = blockTime(f.off, f.on) ?? 0
@@ -249,9 +254,11 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
       else if (value) faaMinutes[key] = value
     }
     let entry: Flight
+    const positioning = (f: Flight): Flight => ({ ...emptyFlight(), id: f.id, kind: 'duty', dutyType: 'positioning', date: f.date, dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), off: f.off, on: f.on, total: blockTime(f.off, f.on) ?? 0,
+      flightNumber: f.flightNumber.trim().toUpperCase(), remarks: f.remarks, ...(f.report && { report: f.report }) })
+    const second = next && positioning(next)
     if (isPositioning(f)) {
-      entry = { ...emptyFlight(), id: f.id, kind: 'duty', dutyType: 'positioning', date: f.date, dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), off: f.off, on: f.on, total: block,
-        flightNumber: f.flightNumber.trim().toUpperCase(), remarks: f.remarks, ...(f.report && { report: f.report }) }
+      entry = positioning(f)
     } else if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
         dutyType: f.dutyType ?? 'ground', flightNumber: f.flightNumber, remarks: f.remarks }
@@ -280,7 +287,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
         flightNumber: f.flightNumber.trim().toUpperCase(), crew, draft: undefined }
       if (hasSecond) entry.crew = withSecondPilot(entry, secondName, ownName)
     }
-    found.push(...validate(entry))
+    found.push(...validate(entry).map(text => second ? `First leg: ${text}` : text), ...(second ? validate(second).map(text => `Second leg: ${text}`) : []))
     if (entry.kind !== 'duty' && !plane.icaoType.trim()) found.push('Type is missing.')
     setErrors(found)
     if (found.length) {
@@ -292,7 +299,8 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
     setSaving(true)
     try {
       if (entry.kind !== 'duty') await rememberAircraft(entry)
-      await saveFlight(entry)
+      if (second) await db.transaction('rw', db.flights, async () => { await saveFlight(entry); await saveFlight(second) })
+      else await saveFlight(entry)
       if (signed) await saveSignature(entry.id, signed.png, signed.signedAt)
       for (const u of renewed)
         await saveExpiry({ ...u.expiry, id: u.isNew ? crypto.randomUUID() : u.expiry.id, expires: u.expires })
@@ -303,7 +311,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
       return
     }
     syncSoon()
-    const name = entry.kind === 'flight' ? `${entry.dep} – ${entry.arr}` : isPositioning(entry) ? `Positioning ${entry.dep} – ${entry.arr}` : entry.kind === 'fstd' ? 'Simulator' : 'Duty'
+    const name = entry.kind === 'flight' ? `${entry.dep} – ${entry.arr}` : isPositioning(entry) ? `Positioning ${entry.dep} – ${entry.arr}${second ? ` – ${second.arr}` : ''}` : entry.kind === 'fstd' ? 'Simulator' : 'Duty'
     onSaved([`${name}, ${showDate(entry.date)}`, ...renewed.map(u => `${u.expiry.name} valid until ${showDate(u.expires)}`)].join('\n'))
     onClose()
   }
@@ -452,15 +460,19 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
                   <div className="leg">
                     <input {...code} aria-label="From (ICAO)" placeholder="From" value={f.dep} onChange={e => set({ dep: e.target.value })} onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
                     <i /><strong aria-label="Duration">{formatMinutes(block)}</strong><i />
-                    <input {...code} aria-label="To (ICAO)" placeholder="To" value={f.arr} onChange={e => set({ arr: e.target.value })} onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
+                    <input {...code} key={next ? 'via' : 'to'} autoFocus={Boolean(next)} aria-label={next ? 'Via (ICAO)' : 'To (ICAO)'} placeholder={next ? 'Via' : 'To'} value={f.arr} onChange={e => set({ arr: e.target.value })} onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
                   </div>
                   <div className="cells three">
                     <Field label="Report (UTC)"><TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} /></Field>
                     <Field label="Departure (UTC)"><TimeInput value={f.off} onChange={off => set({ off })} /></Field>
                     <Field label="Arrival (UTC)"><TimeInput value={f.on} onChange={on => set({ on })} /></Field>
                   </div>
-                  {misfit && <p className="hint bad" role="status">{misfit}</p>}
-                  <p className="hint">You travel for your employer without flying yourself. Counts as duty time and for your meal allowance, not as flight time. Enter each leg on its own. Your way from home to your home base does not belong here.</p>
+                  {misfitOf(f, legs) && <p className="hint bad" role="status">{misfitOf(f, legs)}</p>}
+                  {!next && <button type="button" className="link" onClick={() => {
+                    setOnward({ ...emptyFlight(), kind: 'duty', dutyType: 'positioning', date: '', arr: f.arr })
+                    set({ arr: '' })
+                  }}>Add a stop (via)</button>}
+                  <p className="hint">You travel for your employer without flying yourself. Counts as duty time and for your meal allowance, not as flight time. Your way from home to your home base does not belong here.</p>
                 </>}
                 {f.kind !== 'flight' && !isPositioning(f) && <div className={f.kind === 'fstd' ? 'cells three' : 'cells'}>
                   {f.kind === 'fstd' && <Field label="Session time">
@@ -471,6 +483,28 @@ export function FlightForm({ flight, template, duty, aircraft, flights, legs, de
                     value => setFaa({ ...faa, instrumentSimulated: value }))}
                 </div>}
               </div>
+
+              {next && <div className="part" role="group" aria-label="Second leg">
+                <div className="leg">
+                  <input {...code} aria-label="Second leg from (ICAO)" placeholder="Via" value={next.dep} readOnly tabIndex={-1} />
+                  <i /><strong aria-label="Duration of second leg">{formatMinutes(blockTime(next.off, next.on) ?? 0)}</strong><i />
+                  <input {...code} aria-label="To (ICAO)" placeholder="To" value={next.arr} onChange={e => setNext({ arr: e.target.value })} onBlur={() => setNext({ arr: toIcao(next.arr, airports) })} />
+                </div>
+                <div className="cells onward">
+                  <Field label="Flight or train number"><input {...code} value={next.flightNumber} onChange={e => setNext({ flightNumber: e.target.value })} /></Field>
+                  <div className="field">
+                    <span>Date (UTC)</span>
+                    <DateInput label="Date of second leg (UTC)" near={f.date} value={next.date} onChange={date => setNext({ date })} />
+                  </div>
+                </div>
+                <div className="cells three">
+                  <Field label="Report (UTC)"><TimeInput value={next.report ?? ''} onChange={report => setNext({ report: report || undefined })} /></Field>
+                  <Field label="Departure (UTC)"><TimeInput value={next.off} onChange={off => setNext({ off })} /></Field>
+                  <Field label="Arrival (UTC)"><TimeInput value={next.on} onChange={on => setNext({ on })} /></Field>
+                </div>
+                {misfitOf(next, [...legs, f]) && <p className="hint bad" role="status">{misfitOf(next, [...legs, f])}</p>}
+                <button type="button" className="link" onClick={() => { set({ arr: next.arr }); setOnward(undefined) }}>Remove stop</button>
+              </div>}
 
               {f.kind === 'flight' && <div className="part">
                 <div className="chips">
