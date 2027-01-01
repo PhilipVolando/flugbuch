@@ -92,6 +92,8 @@ export const isTicket = (e: Expense): e is Pass => e.kind === 'pass' && e.title 
 export const covers = (p: Pass, month: string) => p.from <= month && (!p.to || month <= p.to)
 /** Monatspreis des Deutschlandtickets in Cent. */
 export const ticketPrice = (year: number) => year >= 2027 ? 6680 : year === 2026 ? 6300 : year === 2025 ? 5800 : 4900
+/** Wer den üblichen Preis zahlt, zahlt auch den des nächsten Jahres. Ein eigener Preis bleibt stehen. */
+export const priceIn = (p: Pass, year: number) => isTicket(p) && p.price === ticketPrice(Number(p.from.slice(0, 4))) ? ticketPrice(year) : p.price
 
 /** Einstellungen, die an einem Tag gelten. */
 export function settingsAt(list: TravelSettings | TravelSettings[], date: string): TravelSettings {
@@ -143,19 +145,20 @@ export const distanceAllowance = (km: number, year: number) =>
   year >= 2026 ? km * 38 : Math.min(km, 20) * 30 + Math.max(km - 20, 0) * 38
 
 export interface YearTotal { travel: number; hotel: number; costs: number; applications: number; total: number; above: number; missingKm: number
-  publicDistance: number; publicTickets: number }
+  distance: number; tickets: number } // Entfernungspauschale aller Wege zur Home Base und die Tickets, nur der höhere Betrag zählt
 
 /**
  * Werbungskosten eines Jahres. Hinweg und Übernachtung zählen im Jahr des ersten Tages, der Rückweg in dem des letzten.
  * Zur Home Base (BMF-Schreiben vom 18.11.2021): Entfernungspauschale, je Weg zur Hälfte (Rz. 15). Flug mit den tatsächlichen Kosten,
- * dazu die Pauschale für die Wege zu und von den Flughäfen (Rz. 4). Bahn und ÖPNV höchstens 4.500 €, höhere Ticketkosten im Jahr
- * samt Zeitkarten gehen vor (Rz. 2, 10). Zuschüsse des Arbeitgebers mindern beides (§ 3 Nr. 15 EStG).
- * Zeitkarten zählen bis `lastMonth`. Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
+ * dazu die Pauschale für die Wege zu und von den Flughäfen (Rz. 4). Ohne eigenes Auto höchstens 4.500 € (Rz. 10, 11).
+ * Tickets samt Zeitkarten zählen nur, wenn sie im Jahr über der gesamten Pauschale liegen, auch der für Auto und Carsharing
+ * (Rz. 2, 22 mit Beispielen 6 bis 8). Zuschüsse des Arbeitgebers mindern beides (§ 3 Nr. 15 EStG). Zeitkarten zählen bis `lastMonth`.
+ * Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
  * An einen anderen Dienstort: tatsächliche Kosten, eigenes Auto 0,30 € je gefahrenem Kilometer.
  */
 export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSettings[], year: number, lastMonth = '9999-12'): YearTotal {
   const inYear = (date: string) => date.startsWith(`${year}-`)
-  let direct = 0, publicKm = 0, publicCost = 0, usesPublic = false, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
+  let direct = 0, carKm = 0, otherKm = 0, tickets = 0, usesPublic = false, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
   for (const e of expenses) {
     if (e.deleted) continue
     if (e.kind === 'cost' && inYear(e.date)) {
@@ -175,9 +178,9 @@ export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSetti
         for (const { mode, cost, km } of ways) {
           const half = (distanceAllowance(before + (km ?? 0), year) - distanceAllowance(before, year)) / 2
           before += km ?? 0
-          if (mode !== 'public') direct += half
-          else if (km || flight) { publicKm += half; publicCost += cost; usesPublic = true }
-          else direct += cost
+          if (mode === 'car') carKm += half
+          else otherKm += half
+          if (mode === 'public') { tickets += cost; usesPublic = true }
           if (km === undefined && !flight) missingKm++
         }
       } else {
@@ -196,15 +199,15 @@ export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSetti
   for (const e of expenses) {
     if (e.deleted || e.kind !== 'pass' || !usesPublic) continue
     const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(m => covers(e, m) && m <= lastMonth).length
-    publicCost += months * e.price
+    tickets += months * priceIn(e, year)
     refund += months * e.refund
   }
-  const publicDistance = Math.round(Math.min(publicKm, PUBLIC_CAP))
-  const travel = Math.round(direct + Math.max(0, Math.max(publicDistance, publicCost) - refund))
+  const distance = Math.round(carKm + Math.min(otherKm, PUBLIC_CAP))
+  const travel = Math.round(direct + Math.max(0, Math.max(distance, tickets) - refund))
   const withoutUnion = travel + hotel + costs + applications
   // Gewerkschaftsbeiträge zählen seit 2026 neben dem Pauschbetrag (§ 9a Satz 3 EStG).
   const above = year >= 2026 ? Math.max(0, withoutUnion - ALLOWANCE) + union : Math.max(0, withoutUnion + union - ALLOWANCE)
-  return { travel, hotel, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, publicDistance, publicTickets: publicCost }
+  return { travel, hotel, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, distance, tickets }
 }
 
 /** „59,93“, „59.93“ und „1.234,50“ werden zu Cent. Leer ist 0. Unlesbares und Mehrdeutiges wie „1.234“ ist null. */

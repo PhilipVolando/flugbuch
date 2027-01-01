@@ -5,7 +5,7 @@ import { db, saveExpense } from './db'
 import { buildTrips, changeTicket, mealsFor, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
 import {
   ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyTrip, germanMeals, inputMoney, isTicket, laundryCost, legCost,
-  phoneShare, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
+  phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
   type Cost, type Expense, type Laundry, type Leg, type Pass, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
@@ -300,7 +300,7 @@ function PassForm({ pass, isNew, onClose }: { pass: Pass; isNew: boolean; onClos
 
 /** Warum mal die Tickets und mal die Kilometer zählen. */
 const ticketRule = <>
-  <p>The tax office compares two amounts for the whole year: everything you paid for trains and public transport, including your Deutschlandticket, and the distance allowance of €0.38 per km for the same ways. The higher one counts, never both.</p>
+  <p>The tax office compares two amounts for the whole year: everything you paid for trains and public transport, including your Deutschlandticket, and the distance allowance of €0.38 per km for all your ways to the home base. That includes days by car, taxi or car sharing. The higher amount counts, never both. Flight tickets always count on top.</p>
   <p>As long as your tickets are higher, your km are ignored. They stay saved. If the km are worth more at the end of the year, for example on long train rides, the app uses them instead.</p>
 </>
 
@@ -311,7 +311,7 @@ function HowItCounts() {
       <h3>Tickets or km</h3>
       {ticketRule}
       <h3>Way to your home base</h3>
-      <p>Own car: €0.38 per km of the shortest road, one way per trip. Without your own car at most €4,500 a year, unless your tickets cost more. Taxi and car sharing: only the distance. Flight: the tickets you paid in full, plus the way to and from the airports.</p>
+      <p>€0.38 per km of the shortest road, one way per trip. Ways without your own car count up to €4,500 a year, unless your tickets cost more. Taxi and car sharing: only the distance. Flight: the tickets you paid in full, plus the way to and from the airports.</p>
       <h3>Training or duty elsewhere</h3>
       <p>What you really paid counts, or €0.30 per driven km with your own car. A meal allowance is possible if you were away for more than 8 hours and your employer paid none.</p>
       <h3>Going home</h3>
@@ -330,7 +330,7 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
   const isFirst = current.commute === undefined
   const [s, setS] = useState<TravelSettings>({ ...current, commute: current.commute ?? (current.mode === 'flight' ? true : undefined), from: isFirst ? `${today.slice(0, 4)}-01-01` : current.from })
   const owned = tickets.find(p => covers(p, today.slice(0, 7)))
-  const [ticket, setTicket] = useState(owned ? { price: owned.price, refund: owned.refund } : null)
+  const [ticket, setTicket] = useState(owned ? { price: priceIn(owned, Number(today.slice(0, 4))), refund: owned.refund } : null)
   const [error, setError] = useState('')
   const set = (next: Partial<TravelSettings>) => setS(old => ({ ...old, ...next }))
   const from = s.from ?? ''
@@ -343,7 +343,10 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
     // Ein späterer Beginn ist ein neuer Abschnitt, der alte gilt für die Touren davor weiter.
     const same = versions.find(v => v.from === from) ?? (!isFirst && from < (current.from ?? '') ? current : undefined)
     await saveExpense({ ...s, id: same?.id ?? `settings-${from}`, home: s.home?.trim(), airport: s.airport?.trim().toUpperCase() })
-    for (const p of changeTicket(tickets, from.slice(0, 7), ticket, () => emptyPass(Number(from.slice(0, 4))))) await saveExpense(p)
+    // Der übliche Preis gilt je Jahr, deshalb zählt der aus dem Jahr des Beginns.
+    const year = Number(from.slice(0, 4))
+    const usual = ticket && [year, Number(today.slice(0, 4))].some(y => ticketPrice(y) === ticket.price)
+    for (const p of changeTicket(tickets, from.slice(0, 7), ticket && { ...ticket, price: usual ? ticketPrice(year) : ticket.price }, () => emptyPass(Number(from.slice(0, 4))))) await saveExpense(p)
     syncSoon()
     onClose()
   }
@@ -388,7 +391,7 @@ function Setup({ all, homeBase, onClose }: { all: Expense[]; homeBase: string; o
               <Money label="Paid by employer (€)" value={ticket.refund} onChange={refund => setTicket({ ...ticket, refund })} />
             </div>
             {s.mode === 'car' || (byFlight && s.airportMode && s.airportMode !== 'public')
-              ? <p className="hint">By car or taxi your km count. The ticket only counts in a year in which you also use public transport on the way to work.</p>
+              ? <p className="hint">By car or taxi your km count. The ticket counts instead if you also use public transport on the way to work and your tickets cost more than all km of the year.</p>
               : <div className="hint"><p><strong>Your ticket replaces your km, they are not added.</strong></p>{ticketRule}</div>}
           </>}
         </section>
@@ -549,9 +552,9 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
           <div><dt>Other costs</dt><dd>{showMoney(sum.costs)}</dd></div>
           {sum.applications > 0 && <div><dt>Job applications</dt><dd>{showMoney(sum.applications)}</dd></div>}
         </dl>
-        {sum.publicTickets > 0 && <p className="hint">
-          Train and public transport: {sum.publicTickets > sum.publicDistance ? `your tickets (${showMoney(sum.publicTickets)}) count and the km (${showMoney(sum.publicDistance)}) are ignored, because the tickets are higher`
-            : `your km (${showMoney(sum.publicDistance)}) count instead of your tickets (${showMoney(sum.publicTickets)}), because they are higher`}.
+        {sum.tickets > 0 && <p className="hint">
+          Way to your home base: {sum.tickets > sum.distance ? `your train and public transport tickets (${showMoney(sum.tickets)}) count and all km (${showMoney(sum.distance)}) are ignored, because the tickets are higher`
+            : `your km (${showMoney(sum.distance)}) count instead of your train and public transport tickets (${showMoney(sum.tickets)}), because they are not lower`}.
         </p>}
         {sum.applications > 0 && <p className="hint">Applications for a job abroad may not be deductible.</p>}
       </details>
@@ -571,7 +574,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
             <li key={e.id}>
               <button onClick={() => go(e)}>
                 {e.kind === 'pass'
-                  ? <><span className="grow"><strong>{e.title}</strong><small>{e.to ? `${showMonth(e.from)} – ${showMonth(e.to)}` : `since ${showMonth(e.from)}`}</small></span><span className="time">{showMoney(e.price - e.refund)} / month</span></>
+                  ? <><span className="grow"><strong>{e.title}</strong><small>{e.to ? `${showMonth(e.from)} – ${showMonth(e.to)}` : `since ${showMonth(e.from)}`}</small></span><span className="time">{showMoney(priceIn(e, year) - e.refund)} / month</span></>
                   : <><span className="grow"><strong>{nameOf(categories, e.category)}</strong><small>{[showDate(e.date), e.note].filter(Boolean).join(' · ')}</small></span><span className="time">{showMoney(e.amount)}</span></>}
               </button>
             </li>

@@ -126,13 +126,18 @@ test('Deutschlandticket: läuft bis zum laufenden Monat, Wechsel beendet das alt
   expect(fresh).toMatchObject({ from: '2026-03', price: 6300 })
   expect(fresh.to).toBeUndefined()
   const { items } = build([setup], tour())
-  const sum = (p: Pass) => yearTotal([...items.map(i => i.trip), p], setup, 2026, '2026-05').publicTickets
+  const sum = (p: Pass) => yearTotal([...items.map(i => i.trip), p], setup, 2026, '2026-05').tickets
   expect(sum(fresh)).toBe(3 * 6300)
   const old: Pass = { ...fresh, id: 'old' }
   expect(changeTicket([old], '2026-06', { price: 6300, refund: 0 }, create)).toEqual([])
-  expect(changeTicket([old], '2027-01', { price: 6680, refund: 0 }, create)).toMatchObject([{ id: 'old', to: '2026-12' }, { from: '2027-01', price: 6680 }])
+  expect(changeTicket([old], '2027-01', { price: 4000, refund: 0 }, create)).toMatchObject([{ id: 'old', to: '2026-12' }, { from: '2027-01', price: 4000 }])
   expect(changeTicket([old], '2026-03', null, create)).toMatchObject([{ id: 'old', deleted: true }])
   expect(changeTicket([old], '2026-03', { price: 5000, refund: 0 }, create)).toMatchObject([{ id: 'old', price: 5000 }])
+  // Der übliche Preis steigt mit dem Jahr, ein eigener bleibt.
+  expect(changeTicket([old], '2027-01', { price: 6680, refund: 0 }, create)).toEqual([])
+  const own: Pass = { ...fresh, price: 5000 }
+  const in2027 = (p: Pass) => yearTotal([...build([setup], tour('2027-01-05', '2027-01-07'), '2027-02-01').items.map(i => i.trip), p], setup, 2027, '2027-01').tickets
+  expect([in2027(old), in2027(own)]).toEqual([6680, 5000])
   const next: Pass = { ...fresh, id: 'next', from: '2027-01', to: '2027-12' }
   expect(changeTicket([next], '2026-01', { price: 6300, refund: 0 }, create)).toMatchObject([{ from: '2026-01', to: '2026-12' }])
 })

@@ -1,4 +1,4 @@
-import { covers, germanMeals, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
+import { covers, germanMeals, priceIn, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
 import { endOf, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
@@ -133,7 +133,7 @@ const monthBefore = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4
 /** Was sich an den Deutschlandtickets ändert, wenn ab einem Monat eines gilt oder keines mehr. */
 export function changeTicket(tickets: Pass[], month: string, ticket: { price: number; refund: number } | null, create: () => Pass): Pass[] {
   const now = tickets.find(p => covers(p, month))
-  if (now && ticket && now.price === ticket.price && now.refund === ticket.refund) return []
+  if (now && ticket && priceIn(now, Number(month.slice(0, 4))) === ticket.price && now.refund === ticket.refund) return []
   const ended = now && (now.from < month ? { ...now, to: monthBefore(month) } : { ...now, deleted: true })
   if (!ticket) return ended ? [ended] : []
   if (now && now.from === month) return [{ ...now, ...ticket }]

@@ -31,18 +31,29 @@ test('Zubringer mit ÖPNV und Zeitkarte: im Jahr zählt der höhere Wert, Zuschu
   const flights = Array.from({ length: 140 }, () => trip(legs('flight', 6000)))
   const pass = { ...emptyPass(2026), price: 6300 }
   expect(yearTotal(flights, s, 2026).travel).toBe(140 * 12_000 + 42_560)
-  expect(yearTotal([...flights, pass], s, 2026)).toMatchObject({ travel: 140 * 12_000 + 75_600, publicDistance: 42_560, publicTickets: 75_600 })
+  expect(yearTotal([...flights, pass], s, 2026)).toMatchObject({ travel: 140 * 12_000 + 75_600, distance: 42_560, tickets: 75_600 })
   expect(yearTotal([...flights, { ...pass, from: '2026-11', refund: 1000 }], s, 2026).travel).toBe(140 * 12_000 + 42_560 - 2000)
   // Die Bahnfahrt zur Home Base gehört in denselben Vergleich, eine Karte ohne jede Fahrt zählt nicht.
   expect(yearTotal([trip(legs('public', 1000)), pass], s, 2026).travel).toBe(77_600)
   expect(yearTotal([trip(), pass], s, 2026).travel).toBe(3800)
 })
 
+test('Tickets werden mit der gesamten Pauschale verglichen, auch mit der fürs Auto (BMF, Beispiele 6 bis 8)', () => {
+  const leg = { mode: 'flight' as const, cost: 0, onward: { mode: 'public' as const, cost: 0, km: 22 } }
+  const s: TravelSettings = { ...settings, airportKm: 3, airportMode: 'car' }
+  const year = (price: number, km = 22) => yearTotal([...Array.from({ length: 220 }, () => trip({ there: { ...leg, onward: { ...leg.onward, km } }, back: { ...leg, onward: { ...leg.onward, km } } })), { ...emptyPass(2026), price }], s, 2026).travel
+  expect(year(15_000)).toBe(220 * 25 * 38)
+  expect(year(20_000)).toBe(240_000)
+  expect(year(15_000, 70)).toBe(220 * 3 * 38 + 450_000)
+  // Auch ein Ticket ohne Entfernung gehört in den Vergleich.
+  expect(yearTotal([trip(), trip({ ...legs('public', 500), km: 0 })], settings, 2026).travel).toBe(3800)
+})
+
 test('Taxi und Carsharing: zur Home Base nur die Entfernung, sonst die Rechnung', () => {
   const s: TravelSettings = { ...settings, airportKm: 8 }
   const shared = { mode: 'flight' as const, cost: 6000, access: { mode: 'shared' as const, cost: 1500 } }
   const pass = { ...emptyPass(2026), price: 6300 }
-  expect(yearTotal([trip({ there: shared, back: { mode: 'flight', cost: 6000 } }), pass], s, 2026).travel).toBe(12_000 + 152 + 75_600)
+  expect(yearTotal([trip({ there: shared, back: { mode: 'flight', cost: 6000 } }), pass], s, 2026).travel).toBe(12_000 + 75_600)
   expect(yearTotal([trip({ there: shared, back: shared, purpose: 'away' })], s, 2026).travel).toBe(15_000)
   expect(yearTotal([trip(legs('shared', 9000))], s, 2026).travel).toBe(3800)
   expect([legCost(shared, 'base'), legCost(shared, 'away')]).toEqual([6000, 7500])
