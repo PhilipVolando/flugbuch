@@ -2,7 +2,7 @@ import { covers, extraWays, priceIn, settingsAt, wayKey, type Expense, type Leg,
 import { endOf, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
-export interface Tour { id: string; from: string; to: string; title: string; purpose: Purpose; done: boolean; sim?: boolean }
+export interface Tour { id: string; from: string; to: string; title: string; purpose: Purpose; done: boolean; sim?: boolean; flights: Flight[] }
 
 const DAY = 86_400_000
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / DAY
@@ -14,7 +14,7 @@ const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / DAY
  */
 export function toursOf(flights: Flight[], homeBase: string, code: (icao: string) => string, today = '9999-12-31', joinSim = (_date: string) => true): Tour[] {
   const real = flights.filter(f => !f.draft && !f.deleted).sort((a, b) => (a.date + a.off).localeCompare(b.date + b.off))
-  interface Open { id: string; from: string; end: string; stops: string[]; closed: boolean; crewed: boolean }
+  interface Open { id: string; from: string; end: string; stops: string[]; closed: boolean; crewed: boolean; flights: Flight[] }
   const found: Open[] = []
   let open: Open | undefined
   for (const f of real) {
@@ -23,22 +23,23 @@ export function toursOf(flights: Flight[], homeBase: string, code: (icao: string
     const last = found.at(-1)
     if (!open && last?.closed && last.stops.at(-1) === f.dep && last.stops[0] === f.dep && f.off &&
       Date.parse(`${f.date}T${f.off}Z`) - Date.parse(`${last.end}Z`) < 10 * 3_600_000) { open = last; open.closed = false }
-    if (!open) found.push(open = { id: `tour-${f.id}`, from: f.date, end: '', stops: [f.dep], closed: false, crewed: f.operation === 'MP' })
+    if (!open) found.push(open = { id: `tour-${f.id}`, from: f.date, end: '', stops: [f.dep], closed: false, crewed: f.operation === 'MP', flights: [] })
     open.end = endOf(f)
     open.stops.push(f.arr)
+    open.flights.push(f)
     if (f.arr === open.stops[0] || f.arr === homeBase) { open.closed = true; open = undefined }
   }
   const tours: Tour[] = found.flatMap(t => {
     const away = homeBase !== '' && t.stops[0] !== homeBase
     const to = t.end.slice(0, 10)
     return away && !t.crewed ? [] : [{
-      id: t.id, from: t.from, to, title: t.stops.map(code).join('-'), purpose: away ? 'away' as const : 'base' as const, done: t.closed || days(to, today) > 14,
+      id: t.id, from: t.from, to, title: t.stops.map(code).join('-'), purpose: away ? 'away' as const : 'base' as const, done: t.closed || days(to, today) > 14, flights: t.flights,
     }]
   })
   let sim: Tour | undefined
   for (const f of real.filter(f => f.kind === 'fstd')) {
     if (sim && (sim.to === f.date || (days(sim.to, f.date) <= 1 && joinSim(f.date)))) sim.to = f.date
-    else tours.push(sim = { id: `tour-${f.id}`, from: f.date, to: f.date, title: 'Simulator', purpose: 'away', done: true, sim: true })
+    else tours.push(sim = { id: `tour-${f.id}`, from: f.date, to: f.date, title: 'Simulator', purpose: 'away', done: true, sim: true, flights: [] })
   }
   return tours.sort((a, b) => b.from.localeCompare(a.from))
 }
