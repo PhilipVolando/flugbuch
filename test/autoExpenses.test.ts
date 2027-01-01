@@ -55,6 +55,17 @@ test('Mit dem Auto fehlt nichts, ein eingetragener Preis von 0 € auch nicht', 
   expect(build([setup, { ...raw, id, there: free, back: free }], flights).items[0].needs).toEqual([])
 })
 
+test('Zug zur Home Base: Preis wird gefragt, außer mit Zeitkarte oder ohne Pendeln', () => {
+  const train = { ...setup, mode: 'public' as const, km: 300 }
+  const needs = (...e: Expense[]) => build(e, tour()).items[0].needs
+  const pass = { ...emptyPass(2026), price: 6300 }
+  expect(needs(train)).toEqual(['there', 'back'])
+  expect(needs(train, pass)).toEqual([])
+  expect(needs(train, { ...pass, from: '2026-04' })).toEqual(['there', 'back'])
+  expect(needs(train, { ...pass, title: 'BahnCard 50' })).toEqual(['there', 'back'])
+  expect(needs({ ...train, commute: false })).toEqual([])
+})
+
 test('Änderungen folgen dem Logbuch, lassen sich verwerfen und auslassen; eigene Fahrten gehen vor', () => {
   const flights = tour()
   const raw = build([setup], flights).items[0].raw

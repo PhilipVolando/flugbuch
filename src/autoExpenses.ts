@@ -1,4 +1,4 @@
-import { covers, germanMeals, isTicket, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
+import { covers, germanMeals, settingsAt, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
 import { endOf, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
@@ -62,9 +62,13 @@ export function usualTrip(t: Pick<Tour, 'id' | 'from' | 'to' | 'title' | 'purpos
   }
 }
 
-function needsOf(t: Trip, sim: boolean, passes: Pass[]): Need[] {
+/**
+ * Zur Home Base zählt beim Zug auch ohne Preis die Entfernung. Gefragt wird trotzdem, sonst fehlt das Ticket im Jahresvergleich.
+ * Wer in der Nähe wohnt, wird nicht bei jedem Dienst nach dem Busticket gefragt.
+ */
+function needsOf(t: Trip, sim: boolean, passes: Pass[], commute: boolean): Need[] {
   const price = (leg: Leg, date: string) => !leg.cost && !leg.known &&
-    (leg.mode === 'flight' || (leg.mode === 'public' && t.purpose !== 'base' && !passes.some(p => covers(p, date.slice(0, 7)))))
+    (leg.mode === 'flight' || (leg.mode === 'public' && (t.purpose !== 'base' || commute) && !passes.some(p => covers(p, date.slice(0, 7)))))
   return [
     ...(price(t.there, t.from) ? ['there' as const] : []), ...(price(t.back, t.to) ? ['back' as const] : []),
     ...(t.askHotel && !t.hotel ? ['hotel' as const] : []),
@@ -81,7 +85,8 @@ export function buildTrips(expenses: Expense[], flights: Flight[], homeBase: str
   const live = expenses.filter(e => !e.deleted)
   const stored = live.filter(e => e.kind === 'trip')
   const settings = live.filter(e => e.kind === 'settings')
-  const passes = live.filter(isTicket)
+  // Mit einer Zeitkarte gibt es keine Einzeltickets, mit einer BahnCard 25 oder 50 schon.
+  const passes = live.filter(e => e.kind === 'pass').filter(p => !/bahncard\s*(25|50)/i.test(p.title))
   const own = stored.filter(t => !t.id.startsWith('tour-'))
   const usual = (date: string) => settingsAt(settings, date)
   const active = (date: string) => usual(date).commute !== undefined && (usual(date).from ?? '') <= date
@@ -103,7 +108,7 @@ export function buildTrips(expenses: Expense[], flights: Flight[], homeBase: str
     const arrived = stayed && !raw.state
     const trip: Trip = { ...raw, ...(arrived && { there: none }), ...(raw.stayed && { back: none }) }
     if (!raw.state) stayed = !!raw.stayed
-    return { raw, trip, auto, changed, arrived, needs: auto && !raw.state ? needsOf(trip, sims.has(raw.id), passes) : [] }
+    return { raw, trip, auto, changed, arrived, needs: auto && !raw.state ? needsOf(trip, sims.has(raw.id), passes, !!usual(raw.from).commute) : [] }
   })
 
   // Standby nur an Tagen, an denen nichts anderes geplant oder geflogen ist.
