@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { RecencyCard } from './RecencyCard'
-import { blockTime, endOf, formatMinutes, roles, showDate, totals, type Aircraft, type Defaults, type Flight, type Track } from './model'
+import { blockTime, endOf, formatMinutes, isPositioning, roles, showDate, totals, type Aircraft, type Defaults, type Flight, type Track } from './model'
 import { belongs } from './track'
 import { Icon } from './ui'
 
@@ -77,6 +77,19 @@ export function Row({ flight: f, status, plane, tracked, onOpen, onMenu }: {
   )
 }
 
+/** Positionierung als schmale graue Zeile, ohne Dauer. */
+function PositioningRow({ flight: f, onOpen }: { flight: Flight; onOpen: (f: Flight) => void }) {
+  return (
+    <li className="positioning">
+      <button onClick={() => onOpen(f)}>
+        <span className="day">{f.date.slice(8)}</span>
+        <span className="grow">{f.dep} – {f.arr} · {f.off} – {f.on}{f.on < f.off && ' +1'}</span>
+        <small>Positioning</small>
+      </button>
+    </li>
+  )
+}
+
 function Menu({ flight: f, onClose, onOpen, onReturn }: {
   flight: Flight
   onClose: () => void
@@ -100,8 +113,9 @@ function Menu({ flight: f, onClose, onOpen, onReturn }: {
 
 const preview = 3 // so viele bevorstehende Flüge stehen ausgeklappt da
 
-export function FlightList({ flights, tracks, aircraft, defaults, onOpen, onNew, onReturn }: {
+export function FlightList({ flights, positioning, tracks, aircraft, defaults, onOpen, onNew, onReturn }: {
   flights: Flight[]
+  positioning: Flight[] // stehen dazwischen, zählen aber nirgends mit
   tracks?: Map<string, Track>
   aircraft: Aircraft[]
   defaults: Defaults
@@ -117,10 +131,17 @@ export function FlightList({ flights, tracks, aircraft, defaults, onOpen, onNew,
   const now = new Date().toISOString().slice(0, 16)
   const missing = drafts.filter(f => endOf(f) <= now)
   const upcoming = drafts.filter(f => endOf(f) > now)
+  const at = (f: Flight) => f.date + f.off
+  const withPositioning = (list: Flight[], past: boolean) => {
+    const extra = positioning.filter(f => endOf(f) <= now === past)
+    return extra.length ? [...list, ...extra].sort((a, b) => at(a).localeCompare(at(b)) * (past ? -1 : 1)) : list
+  }
+  const coming = withPositioning(upcoming, false)
+  const completed = withPositioning(entries, true)
 
   const rows = (list: Flight[], status: Status) => (
     <ul className="list">
-      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f, byId)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
+      {list.map(f => isPositioning(f) ? <PositioningRow key={f.id} flight={f} onOpen={onOpen} /> : <Row key={f.id} flight={f} status={status} plane={planeOf(f, byId)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
     </ul>
   )
 
@@ -157,20 +178,20 @@ export function FlightList({ flights, tracks, aircraft, defaults, onOpen, onNew,
           {rows(missing, 'missing')}
         </section>
       )}
-      {upcoming.length > 0 && (
+      {coming.length > 0 && (
         <section className="status">
           <h2><i className="mark upcoming" />Upcoming<span>{upcoming.length}</span></h2>
-          {[...byMonth(all ? upcoming : upcoming.slice(0, preview))].map(([month, list]) => (
+          {[...byMonth(all ? coming : coming.slice(0, preview))].map(([month, list]) => (
             <div key={month}><h3>{showDate(month)}</h3>{rows(list, 'upcoming')}</div>
           ))}
-          {upcoming.length > preview &&
+          {coming.length > preview &&
             <button className="wide" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${upcoming.length} upcoming flights`}</button>}
         </section>
       )}
-      {entries.length > 0 && (
+      {completed.length > 0 && (
         <section className="status">
           <h2><i className="mark done" />Completed<span>{entries.length}</span></h2>
-          {[...byMonth(entries)].map(([month, list]) => (
+          {[...byMonth(completed)].map(([month, list]) => (
             <div key={month} className="month">
               <h3>{showDate(month)}<span>{formatMinutes(totals(list).total)}</span></h3>
               {rows(list, 'done')}

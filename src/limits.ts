@@ -1,4 +1,4 @@
-import { blockTime, type Flight, type FtlRules, type ScheduleType, type Facility } from './model'
+import { blockTime, isPositioning, type Flight, type FtlRules, type ScheduleType, type Facility } from './model'
 import { zoneOf, type Airports } from './night'
 
 /*
@@ -46,6 +46,9 @@ export interface Duty {
 
 export interface DutyOptions { homeBase?: string; postFlight: number; reportBefore?: number; travelTime?: number; scheduleType?: ScheduleType; airports?: Airports; now?: number; facilityOf?: (f: Flight) => Facility | undefined }
 
+/** Strecken eines Dienstes samt Positionierungen. Sie bestimmen, wo er beginnt und endet. */
+export const legsOf = (d: Pick<Duty, 'entries'>) => d.entries.filter(f => (f.kind === 'flight' || isPositioning(f)) && f.dep && f.arr)
+
 const isStandby = (d: Pick<Duty, 'kind'>) => d.kind === 'standby' || d.kind === 'airport'
 
 /** Höchstdauer von Standby außerhalb des Flughafens in Minuten, CS FTL.1.225 (b). */
@@ -69,13 +72,24 @@ export function buildDuties(entries: Flight[], options: DutyOptions): Duty[] {
   }
   const sorted = entries.filter(f => f.date && f.off && f.on).map(f => {
     const off = time(f.date, f.off)
-    let report = f.kind === 'flight' && f.report ? time(f.date, f.report) : undefined
+    let report = (f.kind === 'flight' || isPositioning(f)) && f.report ? time(f.date, f.report) : undefined
     if (report !== undefined && report > off) report -= DAY
     return { f, off, on: off + (blockTime(f.off, f.on) ?? 0) * MINUTE, report }
   }).sort((a, b) => (a.report ?? a.off) - (b.report ?? b.off))
   let lastOn = 0
   for (const { f, off, on, report } of sorted) {
     const last = duties.at(-1)
+    if (isPositioning(f)) {
+      // Zählt ganz zum Dienst, aber nicht als Strecke. Ohne Ruhezeit dazwischen gehört sie zum Dienst davor (ORO.FTL.215).
+      const start = report ?? off
+      if (last && !isStandby(last) && start - last.end < 10 * HOUR) {
+        last.entries.push(f)
+        last.end = Math.max(last.end, on)
+        last.planned ||= on > now
+      } else add({ kind: 'ground', start, end: on, planned: on > now, entries: [f], flights: [], reportMissing: false })
+      lastOn = on
+      continue
+    }
     if (f.kind !== 'flight') {
       // Dienste brauchen keine Bestätigung: Nach ihrem Ende zählen sie als geleistet.
       const planned = on > now
@@ -89,7 +103,16 @@ export function buildDuties(entries: Flight[], options: DutyOptions): Duty[] {
     }
     const planned = Boolean(f.draft)
     const end = on + options.postFlight * MINUTE
-    if (last?.flights.length && (report === undefined ? off - lastOn < 10 * HOUR : report < lastOn)) {
+    if (last?.kind === 'ground' && isPositioning(last.entries.at(-1)!) && (report ?? off) - last.end < 10 * HOUR) {
+      // Erst positioniert, dann geflogen: ein Dienst, die FDP läuft ab seinem Beginn.
+      last.kind = 'flight'
+      const first = last.entries[0]
+      if (isPositioning(first) && !first.report) { last.start -= (options.reportBefore ?? 0) * MINUTE; last.reportMissing = true }
+      last.flights.push(f)
+      last.entries.push(f)
+      last.planned ||= planned
+      last.end = end
+    } else if (last?.flights.length && (report === undefined ? off - lastOn < 10 * HOUR : report < lastOn)) {
       last.flights.push(f)
       last.entries.push(f)
       last.planned ||= planned
@@ -220,7 +243,7 @@ function addFdp(duties: Duty[], { homeBase, airports, scheduleType = 'early', fa
     const lastOff = time(last.date, last.off)
     duty.fdp = (lastOff - duty.start) / MINUTE + (blockTime(last.off, last.on) ?? 0)
     duty.fdpEnd = duty.start + duty.fdp * MINUTE
-    const local = zoneOf(duty.flights[0].dep, airports)
+    const local = zoneOf((legsOf(duty)[0] ?? duty.flights[0]).dep, airports)
     if (!local) continue
     zone ??= local
     since ??= duty.start
@@ -282,9 +305,10 @@ function rotations(duties: Duty[], homeBase: string, airports: Airports | undefi
   let current: Rotation | undefined
   if (home)
     for (const duty of duties) {
-      if (!duty.flights.length) continue
-      if (duty.flights[0].dep === homeBase) current = { start: duty.start, difference: 0 }
-      const place = duty.flights.at(-1)!.arr
+      const legs = legsOf(duty)
+      if (!legs.length) continue
+      if (legs[0].dep === homeBase) current = { start: duty.start, difference: 0 }
+      const place = legs[legs.length - 1].arr
       if (!current) continue
       if (place === homeBase) { byLastDuty.set(duty, current); current = undefined; continue }
       const zone = zoneOf(place, airports)
@@ -305,7 +329,7 @@ function addRest(duties: Duty[], { homeBase, airports, travelTime = 30 }: DutyOp
   const { home, byLastDuty } = rotations(duties, homeBase ?? '', airports)
   const trips = [...byLastDuty]
   duties.forEach((duty, i) => {
-    place = duty.flights.at(-1)?.arr ?? place
+    place = legsOf(duty).at(-1)?.arr ?? place
     const away = Boolean(homeBase && place !== homeBase)
     const counted = [duty, duty.calledFrom].reduce((n, d) => n + (d ? ((d.end - d.start) / MINUTE) * share(d) : 0), 0)
     duty.requiredRest = Math.max(counted, away ? 600 : 720)
@@ -315,8 +339,9 @@ function addRest(duties: Duty[], { homeBase, airports, travelTime = 30 }: DutyOp
     // GM1 ORO.FTL.235 (b): Weg über 30 min verlängert die 10 h um das Doppelte des Mehrwegs.
     if (away && travelTime > 30) raise(600 + 2 * (travelTime - 30), `10:00 plus travel time to the accommodation above 30 minutes.`)
     if (duty.inFlightRest) raise(840, 'At least 14:00 after in-flight rest.')
-    if (away && duty.flights.length) {
-      const [from, to] = [zoneOf(duty.flights[0].dep, airports), zoneOf(place, airports)]
+    const first = legsOf(duty)[0]
+    if (away && first) {
+      const [from, to] = [zoneOf(first.dep, airports), zoneOf(place, airports)]
       const difference = from && to ? Math.abs(timeDifference(from, to, duty.end)) : 0
       if (difference >= 240) raise(840, `At least 14:00 away from home base, ${hours(difference)} time difference.`)
     }
@@ -360,7 +385,7 @@ export function recoveryRest(duties: Duty[], { homeBase, airports, now = Date.no
   let start = duties[0]?.start
   let disruptive = 0
   duties.forEach((duty, i) => {
-    place = duty.flights.at(-1)?.arr ?? place
+    place = legsOf(duty).at(-1)?.arr ?? place
     const zone = zoneOf(place, airports) ?? zoneOf(homeBase, airports) ?? 'UTC'
     const next = duties[i + 1]
     const from = duty.end

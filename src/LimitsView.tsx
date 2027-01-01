@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { buildDuties, dutyLimits, flightTimeLimits, consecutiveNights, maxBetweenRecovery, maxNightSectors, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
-import { aircraftKey, blockTime, dutyTypes, facilitiesOf, formatMinutes, operatorValues, showDate, type Aircraft, type Defaults, type Flight } from './model'
+import { legsOf, buildDuties, dutyLimits, flightTimeLimits, consecutiveNights, maxBetweenRecovery, maxNightSectors, maxStandby, recoveryRest, rulesOf, type Duty, type LimitStatus, type RecoveryBlock } from './limits'
+import { aircraftKey, blockTime, dutyTypes, isPositioning, facilitiesOf, formatMinutes, operatorValues, showDate, type Aircraft, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { DutyRules } from './DutyRules'
 import { fdpMark, RuleInfo, type RuleKey } from './RuleInfo'
@@ -39,8 +39,8 @@ const show = (minutes: number) => formatMinutes(Math.round(minutes))
 
 const nameOf = (f: Flight) => f.kind === 'fstd' ? 'Simulator' : dutyTypes.find(([key]) => key === f.dutyType)?.[1] ?? 'Duty'
 const titleOf = (d: Duty) => d.flights.length
-  ? [d.flights[0].dep, ...d.flights.map(f => f.arr)].join(' – ')
-  : [...new Set(d.entries.map(nameOf))].join(', ')
+  ? [legsOf(d)[0]?.dep ?? d.flights[0].dep, ...(legsOf(d).length ? legsOf(d) : d.flights).map(f => f.arr)].join(' – ')
+  : [...new Set(d.entries.map(f => isPositioning(f) ? `Positioning ${f.dep} – ${f.arr}` : nameOf(f)))].join(', ')
 
 function Period({ label, rule, mark, from, to, max }: { label: string; rule: RuleKey; mark?: ReturnType<typeof fdpMark>; from: number; to: number; max?: number }) {
   const length = (to - from) / 60_000
@@ -139,6 +139,17 @@ function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Dut
           <strong>{show(d.flights.reduce((n, f) => n + (blockTime(f.off, f.on) ?? 0), 0))}</strong>
         </div>
       )}
+      {d.entries.filter(isPositioning).map(f => {
+        // Vor dem letzten eigenen Flug gehört sie zur FDP, danach nur noch zur Dienstzeit.
+        const inFdp = d.fdpEnd !== undefined && Date.parse(`${f.date}T${f.off}Z`) < d.fdpEnd
+        return (
+          <div key={f.id} className="period">
+            <span>Positioning<small>{f.flightNumber} {f.dep} – {f.arr}, {f.off} – {f.on}</small>
+              <small>{inFdp ? 'Counts as duty and FDP, not as a sector or flight time.' : 'Counts as duty, not as FDP or flight time.'}</small></span>
+            <strong>{show(blockTime(f.off, f.on) ?? 0)}</strong>
+          </div>
+        )
+      })}
       {d.reportMissing && <p className="errors">Report time is missing. Counted from {clock(d.start)} UTC, based on your operator values. Add the actual time to the flight.</p>}
       <div className="rest">
         {next?.calledFrom === d ? <p className="hint">Ended by call-out. Rest follows the next duty.</p> : <>
@@ -160,7 +171,7 @@ function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Dut
       {d.fdp !== undefined && <button className="wide" onClick={() => setEditing(true)}>Crew and commander’s discretion</button>}
       {editing && <DutyRules duty={d} type={type} title={titleOf(d)} onClose={() => setEditing(false)} />}
       {d.entries.filter(f => f.kind === 'duty').map(f => (
-        <button key={f.id} className="wide" onClick={() => onOpen(f)}>Edit {f.flightNumber || nameOf(f)}, {f.off} – {f.on}</button>
+        <button key={f.id} className="wide" onClick={() => onOpen(f)}>Edit {isPositioning(f) ? `positioning ${f.dep} – ${f.arr}` : f.flightNumber || nameOf(f)}, {f.off} – {f.on}</button>
       ))}
     </section>
   )

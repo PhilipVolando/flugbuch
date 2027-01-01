@@ -14,7 +14,7 @@ import { TimeInput } from './TimeInput'
 import { Segments } from './ui'
 import { loadAirports, nightMinutes, nightMovements, toIcao, type Airports } from './night'
 import {
-  aircraftKey, blockTime, categories, categoryOf, cleanRegistration, dutyTypes, emptyFlight, formatMinutes, launchMethods, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, showDate, toMinutes,
+  aircraftKey, blockTime, categories, categoryOf, cleanRegistration, dutyTypes, emptyFlight, endOf, formatMinutes, isPositioning, launchMethods, looksLikeFstd, operationOf, operations, otherCrew, picusTime, roles, secondPilot, showDate, toMinutes,
   validate, withSecondPilot,
   type Aircraft, type Category, type Defaults, type DutyType, type Expiry, type Flight, type Launch, type Operation, type Optional, type Role,
 } from './model'
@@ -46,12 +46,13 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   )
 }
 
-export function FlightForm({ flight, template, duty, aircraft, flights, defaults, expiries, onClose, onSaved }: {
+export function FlightForm({ flight, template, duty, aircraft, flights, legs, defaults, expiries, onClose, onSaved }: {
   flight: Flight | null
   template?: Flight // Vorlage für einen neuen Flug, zum Beispiel den Rückflug
   duty: boolean // neuer Eintrag ist ein Dienst, kein Flug
   aircraft: Aircraft[]
   flights: Flight[]
+  legs: Flight[] // Flüge als Crew und Positionierungen, ohne diesen Eintrag
   defaults: Defaults
   expiries: Expiry[]
   onClose: () => void
@@ -106,6 +107,17 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
   const newChecks = f.kind === 'fstd' ? (f.checks ?? []).filter(c => !flight?.checks?.includes(c)) : []
   const updates = f.date ? newChecks.flatMap(c => proposeUpdates(c, f.date, plane.icaoType, expiries))
     .map((u): Update => ({ ...u, ...changed[u.expiry.id] })) : []
+
+  // Passt eine Positionierung nach Ort und Zeit zwischen die übrigen Strecken?
+  const misfit = (() => {
+    if (!isPositioning(f) || !f.date || !f.off || !f.on) return ''
+    const start = `${f.date}T${f.off}`, end = endOf(f)
+    const near = legs.filter(l => l.kind !== 'fstd' && l.off && l.on && l.dep && l.arr)
+    const clash = near.find(l => `${l.date}T${l.off}` < end && endOf(l) > start)
+    if (clash) return `This overlaps with ${clash.dep} – ${clash.arr}, ${showDate(clash.date)}, ${clash.off} – ${clash.on}.`
+    const before = near.filter(l => endOf(l) <= start).sort((a, b) => endOf(a).localeCompare(endOf(b))).at(-1)
+    return before && before.arr !== toIcao(f.dep, airports) ? `Before this time you last arrived at ${before.arr}, not at ${toIcao(f.dep, airports)}. Please check day and time.` : ''
+  })()
 
   const set = (patch: Partial<Flight>) => setF(old => ({ ...old, ...patch }))
   const block = blockTime(f.off, f.on) ?? 0
@@ -237,7 +249,10 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       else if (value) faaMinutes[key] = value
     }
     let entry: Flight
-    if (f.kind === 'duty') {
+    if (isPositioning(f)) {
+      entry = { ...emptyFlight(), id: f.id, kind: 'duty', dutyType: 'positioning', date: f.date, dep: toIcao(f.dep, airports), arr: toIcao(f.arr, airports), off: f.off, on: f.on, total: block,
+        flightNumber: f.flightNumber.trim().toUpperCase(), remarks: f.remarks, ...(f.report && { report: f.report }) }
+    } else if (f.kind === 'duty') {
       entry = { ...emptyFlight(), id: f.id, kind: 'duty', date: f.date, off: f.off, on: f.on, total: block,
         dutyType: f.dutyType ?? 'ground', flightNumber: f.flightNumber, remarks: f.remarks }
     } else if (f.kind === 'fstd') {
@@ -288,7 +303,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       return
     }
     syncSoon()
-    const name = entry.kind === 'flight' ? `${entry.dep} – ${entry.arr}` : entry.kind === 'fstd' ? 'Simulator' : 'Duty'
+    const name = entry.kind === 'flight' ? `${entry.dep} – ${entry.arr}` : isPositioning(entry) ? `Positioning ${entry.dep} – ${entry.arr}` : entry.kind === 'fstd' ? 'Simulator' : 'Duty'
     onSaved([`${name}, ${showDate(entry.date)}`, ...renewed.map(u => `${u.expiry.name} valid until ${showDate(u.expires)}`)].join('\n'))
     onClose()
   }
@@ -342,7 +357,7 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
       <TimeInput value={f.on} onChange={on => set({ on })} />
     </Field>
   </>
-  const title = f.kind === 'duty' ? (flight ? 'Edit duty' : 'New duty')
+  const title = isPositioning(f) ? 'Positioning' : f.kind === 'duty' ? (flight ? 'Edit duty' : 'New duty')
     : flight ? 'Edit entry' : template ? 'Return flight' : 'New entry'
 
   return (
@@ -365,9 +380,12 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                 {f.kind === 'flight' && visible('flightNumber', Boolean(f.flightNumber)) && <Field label="Flight number">
                   <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
                 </Field>}
-                {f.kind === 'duty' && <Field label="Type of duty">
+                {isPositioning(f) && <Field label="Flight or train number">
+                  <input {...code} value={f.flightNumber} onChange={e => set({ flightNumber: e.target.value })} />
+                </Field>}
+                {f.kind === 'duty' && !isPositioning(f) && <Field label="Type of duty">
                   <select value={f.dutyType ?? 'ground'} onChange={e => set({ dutyType: e.target.value as DutyType })}>
-                    {dutyTypes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    {dutyTypes.filter(([key]) => key !== 'positioning').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                   </select>
                 </Field>}
                 <div className="field" key="date">
@@ -430,7 +448,21 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
                     onUse={({ off, on }) => set({ off, on })}
                     onRegistration={value => { changeRegistration(value); setAircraftFrom(value) }} />
                 </>}
-                {f.kind !== 'flight' && <div className={f.kind === 'fstd' ? 'cells three' : 'cells'}>
+                {isPositioning(f) && <>
+                  <div className="leg">
+                    <input {...code} aria-label="From (ICAO)" placeholder="From" value={f.dep} onChange={e => set({ dep: e.target.value })} onBlur={() => set({ dep: toIcao(f.dep, airports) })} />
+                    <i /><strong aria-label="Duration">{formatMinutes(block)}</strong><i />
+                    <input {...code} aria-label="To (ICAO)" placeholder="To" value={f.arr} onChange={e => set({ arr: e.target.value })} onBlur={() => set({ arr: toIcao(f.arr, airports) })} />
+                  </div>
+                  <div className="cells three">
+                    <Field label="Report (UTC)"><TimeInput value={f.report ?? ''} onChange={report => set({ report: report || undefined })} /></Field>
+                    <Field label="Departure (UTC)"><TimeInput value={f.off} onChange={off => set({ off })} /></Field>
+                    <Field label="Arrival (UTC)"><TimeInput value={f.on} onChange={on => set({ on })} /></Field>
+                  </div>
+                  {misfit && <p className="hint bad" role="status">{misfit}</p>}
+                  <p className="hint">You travel for your employer without flying yourself. Counts as duty time and for your meal allowance, not as flight time. Enter each leg on its own. Your way from home to your home base does not belong here.</p>
+                </>}
+                {f.kind !== 'flight' && !isPositioning(f) && <div className={f.kind === 'fstd' ? 'cells three' : 'cells'}>
                   {f.kind === 'fstd' && <Field label="Session time">
                     <input value={fstdTime} placeholder="0:00" onChange={e => setFstdTime(e.target.value)} />
                   </Field>}
@@ -519,8 +551,9 @@ export function FlightForm({ flight, template, duty, aircraft, flights, defaults
               <h2>Remarks</h2>
               <textarea aria-label="Remarks" rows={2} placeholder="Add a note" value={f.remarks} onChange={e => set({ remarks: e.target.value })} />
             </section>
-            {f.kind !== 'duty' && <Segments label="Entry type" value={f.kind} onChange={kind => { recognised.current = false; set({ kind }) }}
-              items={[['flight', 'Flight'], ['fstd', 'Simulator']]} />}
+            {(f.kind !== 'duty' || (isPositioning(f) && !flight)) && <Segments label="Entry type" value={isPositioning(f) ? 'positioning' : f.kind}
+              onChange={kind => { recognised.current = false; set(kind === 'positioning' ? { kind: 'duty', dutyType: 'positioning' } : { kind, dutyType: undefined }) }}
+              items={[['flight', 'Flight'], ['fstd', 'Simulator'], ...(flight ? [] : [['positioning', 'Positioning'] as const])]} />}
             {flight && <button type="button" className="danger wide" onClick={remove}>Delete {f.kind === 'duty' ? 'duty' : 'entry'}</button>}
           </div>
         </div>

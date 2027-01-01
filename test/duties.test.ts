@@ -210,3 +210,20 @@ test('Aufeinanderfolgende Nachtdienste: nur Ruhe oder Standby dazwischen', () =>
   expect(found(night('03'), duty('2026-02-03', '18:00', '22:00', 'standby'), night('04'))).toEqual([true, false, true])
   expect(found(night('03'), night('06'))).toEqual([false, false]) // verlängerte Ruhe
 })
+
+test('Positionierung: ganz Dienst, FDP nur vor dem eigenen Flug, nie eine Strecke', () => {
+  const position = (date: string, dep: string, off: string, arr: string, on: string, extra: Partial<Flight> = {}): Flight =>
+    ({ ...duty(date, off, on, 'positioning'), dep, arr, ...extra })
+  const fly = flight('2026-02-01', 'EDDF', '10:00', 'KJFK', '18:00')
+  const [before, ...none] = buildDuties([position('2026-02-01', 'EDDM', '07:00', 'EDDF', '08:00', { report: '06:00' }), fly], options)
+  expect(none).toEqual([])
+  expect(before).toMatchObject({ kind: 'flight', fdp: 12 * 60, reportMissing: false })
+  expect([before.flights.length, (before.end - before.start) / 60_000]).toEqual([1, 12 * 60 + 30])
+  // Ohne Check-in gilt der eingestellte Vorlauf, mit Hinweis.
+  expect(buildDuties([position('2026-02-01', 'EDDM', '07:00', 'EDDF', '08:00'), fly], { ...options, reportBefore: 60 })[0]).toMatchObject({ fdp: 12 * 60, reportMissing: true })
+  const [after] = buildDuties([{ ...fly, report: '09:00' }, position('2026-02-01', 'KJFK', '20:00', 'EDDF', '23:00')], options)
+  expect([after.fdp, (after.end - after.start) / 60_000, after.requiredRest]).toEqual([9 * 60, 14 * 60, 14 * 60])
+  // Nach einer Ruhezeit ein eigener Dienst. Er zählt auch für den Ort: auswärts genügen 10 h Ruhe.
+  const alone = buildDuties([position('2026-02-01', 'EDDF', '10:00', 'EDDM', '11:00'), flight('2026-02-02', 'EDDM', '10:00', 'EDDF', '11:00', { report: '09:00' })], options)
+  expect(alone.map(d => [d.kind, d.requiredRest])).toEqual([['ground', 600], ['flight', 720]])
+})

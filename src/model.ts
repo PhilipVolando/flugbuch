@@ -22,8 +22,12 @@ export interface Synced {
 /** Dienste ohne Flug. Rufbereitschaft zählt zu 25 % zur Dienstzeit (CS FTL.1.225 (b)). */
 export const dutyTypes = [
   ['ground', 'Ground duty or training'], ['airport', 'Airport standby'], ['standby', 'Other standby (home, hotel)'],
+  ['positioning', 'Positioning'],
 ] as const
 export type DutyType = (typeof dutyTypes)[number][0]
+
+/** Mitflug oder Fahrt im Auftrag des Arbeitgebers, um an einen anderen Ort zu kommen. Dienstzeit, aber keine Flugzeit (ORO.FTL.215). */
+export const isPositioning = (f: Pick<Flight, 'kind' | 'dutyType'>) => f.kind === 'duty' && f.dutyType === 'positioning'
 
 /** Ergänzungen zu den Dienstzeitgrenzen, die nicht aus den Zeiten hervorgehen. */
 export interface FtlRules {
@@ -313,6 +317,7 @@ export function validate(f: Flight): string[] {
     return errors
   }
   if (f.kind === 'duty') {
+    if (isPositioning(f) && (!f.dep.trim() || !f.arr.trim())) errors.push('Departure or arrival is missing.')
     if (!f.off || !f.on) errors.push('Start or end is missing.')
     else if (f.total <= 0) errors.push('Start and end are the same.')
     return errors

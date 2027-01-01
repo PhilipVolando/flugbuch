@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildTrips, changeTicket, toursOf } from '../src/autoExpenses'
+import { buildTrips, changeTicket, gapsOf, toursOf } from '../src/autoExpenses'
 import { emptyPass, emptyRoom, emptyTrip, noSettings, settingsAt, yearTotal, type Expense, type Pass, type TravelSettings, type Trip } from '../src/expenses'
 import { emptyFlight, type Flight } from '../src/model'
 
@@ -147,4 +147,30 @@ test('Mit Zweitwohnung wird nur nach den Tickets einer Heimfahrt je Woche gefrag
   const flights = [...tour('2026-03-02', '2026-03-03'), ...tour('2026-03-05', '2026-03-06')]
   expect(build([setup, room], flights).items.map(i => [i.needs, i.extra])).toEqual([[[], 2], [['there', 'back'], 0]])
   expect(build([setup, { ...room, household: false }], flights).items.map(i => i.extra)).toEqual([0, 0])
+})
+
+const position = (date: string, dep: string, arr: string, off = '10:00', on = '12:00'): Flight =>
+  flight(date, dep, arr, off, on, { kind: 'duty', dutyType: 'positioning', operation: 'SP_SE' })
+
+test('Lücken zwischen Flügen als Crew werden gefunden und schließen sich mit jeder Positionierung', () => {
+  const own = [flight('2026-02-01', 'XBBB', 'XAAA'), flight('2026-02-08', 'XDDD', 'XEEE'), flight('2026-02-12', 'XFFF', 'XDDD'), flight('2026-03-01', 'XAAA', 'XBBB')]
+  const gaps = (flights: Flight[]) => gapsOf(flights, 'XAAA').map(g => [g.days[0], g.days.at(-1), g.leg.dep, g.leg.arr])
+  expect(gaps(own)).toEqual([
+    ['2026-02-06', '2026-02-08', 'XAAA', 'XDDD'], ['2026-02-08', '2026-02-12', 'XEEE', 'XFFF'], ['2026-02-12', '2026-02-14', 'XDDD', 'XAAA']])
+  const part = [...own, position('2026-02-07', 'XAAA', 'XDDD'), position('2026-02-10', 'XEEE', 'XGGG'), position('2026-02-12', 'XDDD', 'XAAA', '20:00', '21:00')]
+  expect(gaps(part)).toEqual([['2026-02-10', '2026-02-12', 'XGGG', 'XFFF']])
+  expect(gaps([...part, position('2026-02-11', 'XGGG', 'XFFF')])).toEqual([])
+  // Private Flüge und Jahre vor 2026 lösen nichts aus.
+  expect(gaps([flight('2026-02-01', 'XBBB', 'XAAA'), flight('2026-02-03', 'XHHH', 'XHHH', '10:00', '11:00', { operation: 'SP_SE' }), flight('2026-02-08', 'XAAA', 'XBBB')])).toEqual([])
+  expect(gaps([flight('2025-02-01', 'XBBB', 'XAAA'), flight('2025-02-08', 'XDDD', 'XEEE')])).toEqual([])
+})
+
+test('Positionierungen gehören zur Tour, ihre Nummer bleibt die des ersten eigenen Flugs', () => {
+  const own = [flight('2026-02-08', 'XDDD', 'XEEE'), flight('2026-02-12', 'XEEE', 'XDDD')]
+  const id = `tour-${own[0].id}`
+  const show = (flights: Flight[]) => toursOf(flights, 'XAAA', code).map(t => [t.id, t.from, t.to, t.title, t.purpose])
+  expect(show(own)).toEqual([[id, '2026-02-08', '2026-02-12', 'DDD-EEE-DDD', 'away']])
+  const back = position('2026-02-13', 'XDDD', 'XAAA')
+  expect(show([...own, back])).toEqual([[id, '2026-02-08', '2026-02-13', 'DDD-EEE-DDD-AAA', 'away']])
+  expect(show([position('2026-02-07', 'XAAA', 'XDDD'), ...own, back])).toEqual([[id, '2026-02-07', '2026-02-13', 'AAA-DDD-EEE-DDD-AAA', 'base']])
 })

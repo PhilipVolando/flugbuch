@@ -27,13 +27,14 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   ] },
 ]
 
-export function MoreView({ aircraft, flights, roster, defaults, expiries, start }: {
+export function MoreView({ aircraft, flights, roster, defaults, expiries, start, onPosition }: {
   aircraft: Aircraft[]
   flights: Flight[]
   roster: Flight[] // samt Standby und anderen Diensten
   defaults: Defaults
   expiries: Expiry[]
   start: Page | null
+  onPosition: (f: Flight) => void
 }) {
   const [page, setPage] = useState<Page | null>(start)
 
@@ -42,7 +43,7 @@ export function MoreView({ aircraft, flights, roster, defaults, expiries, start 
     window.scrollTo(0, 0)
   }
 
-  if (page === 'expenses') return <ExpensesView flights={roster} homeBase={defaults.homeBase ?? ''} onBack={() => go(null)} />
+  if (page === 'expenses') return <ExpensesView flights={roster} homeBase={defaults.homeBase ?? ''} onPosition={onPosition} onBack={() => go(null)} />
   if (page)
     return (
       <>

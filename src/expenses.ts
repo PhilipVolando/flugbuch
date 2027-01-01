@@ -95,7 +95,9 @@ export interface PaidMeals extends Synced {
   paid: number
   breakfast: boolean // Frühstück im Hotel vom Arbeitgeber
 }
-export type Expense = Trip | Cost | Pass | Room | PaidMeals | TravelSettings
+/** Lücke zwischen zwei Flügen, die keine Positionierung war. Die id nennt den Flug danach. */
+export interface NoPositioning extends Synced { kind: 'gap' }
+export type Expense = Trip | Cost | Pass | Room | PaidMeals | NoPositioning | TravelSettings
 
 export const noSettings: TravelSettings = { id: 'settings', updatedAt: '', kind: 'settings', mode: 'car' }
 export const emptyTrip = (s: TravelSettings, date: string): Trip => ({

@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
 import { allowancesOf, type Allowances } from './allowances'
-import { buildTrips, changeTicket, toursOf, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
+import { buildTrips, changeTicket, gapsOf, toursOf, usualTrip, type Gap, type Item, type Need, type Standby } from './autoExpenses'
 import {
   ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, ROOM_CAP, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyRoom, emptyTrip, hasRoom, isTicket, laundryCost, legCost, mealsFor,
   phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, washing, wayModes, yearTotal,
@@ -343,7 +343,7 @@ function MealsForm({ entry, isNew, dueWith, ownCosts, onClose }: { entry: PaidMe
       <div className="grid"><Money label="Paid tax-free by your employer (€)" value={m.paid} onChange={paid => setM(old => ({ ...old, paid }))} /></div>
       <p className="hint">Usually in line 20 of your wage tax certificate (Lohnsteuerbescheinigung), otherwise in your monthly allowance statements. Leave out the taxed part. During the year enter what was paid so far.</p>
       <Segments label="Did your employer pay for breakfast at the hotel?" value={m.breakfast ? 'yes' : 'no'} options={[['no', 'No'], ['yes', 'Yes']]} onChange={v => setM({ ...m, breakfast: v === 'yes' })} />
-      <p className="hint">Paid breakfast takes off 20 % of the full rate for each morning. Free crew meals on board can lower the amount further, ask your tax adviser. Positioning flights that are not in your logbook are missing here.</p>
+      <p className="hint">Paid breakfast takes off 20 % of the full rate for each morning. Free crew meals on board can lower the amount further, ask your tax adviser. Positioning counts once you have entered it.</p>
       {missing > 0 && <p className="hint bad">No official rate found for {missing} {missing === 1 ? 'day' : 'days'}. They are not included.</p>}
       {ownCosts && <p className="hint bad">You also entered a “Meal allowance difference” under other costs. Delete it, otherwise it counts twice.</p>}
       <Buttons entry={entry} isNew={isNew} onClose={onClose} />
@@ -528,6 +528,22 @@ function NeedCard({ item, rateOf, onOpen }: { item: Item; rateOf: RateOf; onOpen
   )
 }
 
+/** Fragt nach dem Weg zwischen zwei Flügen. Den Tag kennt nur der Mensch, er entscheidet über Spesensatz und FDP. */
+function GapCard({ gap, title, onPosition }: { gap: Gap; title: string; onPosition: (f: Flight) => void }) {
+  return (
+    <li className="card">
+      <strong>{title}</strong><small>Did your employer position you there? If yes, on which day?</small>
+      <div className="answers">
+        <select className="grow" aria-label={`Day of positioning ${title}`} value="" onChange={e => onPosition({ ...gap.leg, date: e.target.value })}>
+          <option value="" disabled>Choose the day</option>
+          {gap.days.map(d => <option key={d} value={d}>{showDate(d)}</option>)}
+        </select>
+        <button type="button" onClick={() => store({ id: gap.id, updatedAt: '', kind: 'gap' })}>No</button>
+      </div>
+    </li>
+  )
+}
+
 function StandbyCard({ standby, settings, homeBase, room }: { room: boolean; standby: Standby; settings: TravelSettings; homeBase: string }) {
   const trip = usualTrip({ ...standby, title: `Standby ${homeBase}`.trim(), purpose: 'base' }, settings)
   return (
@@ -549,7 +565,7 @@ const how: Record<TravelMode, string> = { flight: 'flight', public: 'train, bus'
 const details = (t: Trip) => [...new Set([how[t.there.mode], how[t.back.mode], t.hotel > 0 && 'hotel', !!t.meals && 'meal allowance'])].filter(Boolean).join(', ')
 const byCar = (t: Trip) => [t.there, t.back].some(l => l.mode === 'car' || l.mode === 'public' || l.mode === 'shared')
 
-export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[]; homeBase: string; onBack: () => void }) {
+export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flights: Flight[]; homeBase: string; onPosition: (f: Flight) => void; onBack: () => void }) {
   const all = useLiveQuery(async () => (await db.expenses.toArray()).filter(e => !e.deleted))
   const today = localToday()
   const [year, setYear] = useState(Number(today.slice(0, 4)))
@@ -605,6 +621,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const done = items.filter(i => !i.needs.length && !i.raw.state)
   const skipped = items.filter(i => i.raw.state === 'skip')
   const standby = built.standby.filter(thisYear)
+  const gaps = gapsOf(flights, homeBase).filter(g => g.days.some(d => d.startsWith(`${year}-`)) && !all.some(e => e.id === g.id))
   const others = all.filter(e => e.kind === 'cost' || e.kind === 'pass').filter(e => e.kind === 'pass' ? thisYear(e) : e.date.startsWith(`${year}-`))
     .sort((a, b) => start(b).localeCompare(start(a)))
   const current = Number(today.slice(0, 4))
@@ -653,9 +670,10 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
         {sum.applications > 0 && <p className="hint">Applications for a job abroad may not be deductible.</p>}
       </details>
       {sum.missingKm > 0 && <p className="hint bad">Ways by car or train without a distance: {sum.missingKm}. Enter it under “My way to work” or in the trip, otherwise they count too little.</p>}
-      {open.length + standby.length > 0 && <section>
-        <h2>Needs you ({open.length + standby.length})</h2>
+      {open.length + standby.length + gaps.length > 0 && <section>
+        <h2>Needs you ({open.length + standby.length + gaps.length})</h2>
         <ul className="needs">
+          {gaps.map(g => <GapCard key={g.id} gap={g} title={`${code(g.leg.dep)} → ${code(g.leg.arr)}`} onPosition={onPosition} />)}
           {open.map(i => <NeedCard key={i.raw.id + i.needs.join()} item={i} rateOf={rateOf} onOpen={() => go(i.raw)} />)}
           {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} room={hasRoom(all.filter(e => e.kind === 'room'), s.from.slice(0, 7))} />)}
         </ul>

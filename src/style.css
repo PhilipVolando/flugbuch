@@ -159,6 +159,7 @@ section.card, p.card { margin: 0 0 12px; }
 .sheet > div { padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); }
 .sheet h2 { margin: 0 0 4px; }
 .sheet::backdrop { background: rgb(0 0 0 / .45); }
+.list .positioning > button { min-height: 0; padding-block: 8px; color: var(--muted); font-size: .85rem; }
 .day { width: 30px; text-align: center; flex: none; }
 .day b { display: block; font-size: 1.15rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .route { display: flex; align-items: flex-start; gap: 10px; max-width: 230px; }
@@ -508,7 +509,7 @@ details.card > p { margin: 0 0 8px; color: var(--muted); }
 .total .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
 .needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .needs strong, .needs small { display: block; }
-.plain { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; }
+button.plain { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; }
 .plain .icon { color: var(--muted); }
 .quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; align-items: end; margin-top: 10px; }
 .answers { display: flex; gap: 8px; margin-top: 10px; }

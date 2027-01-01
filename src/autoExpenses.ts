@@ -1,5 +1,5 @@
 import { covers, extraWays, priceIn, settingsAt, wayKey, type Expense, type Leg, type Pass, type Purpose, type TravelSettings, type Trip } from './expenses'
-import { endOf, type Flight } from './model'
+import { emptyFlight, endOf, isPositioning, type Flight } from './model'
 
 /** Eine Tour, ein Training oder ein Standby aus Logbuch und Kalender. */
 export interface Tour { id: string; from: string; to: string; title: string; purpose: Purpose; done: boolean; sim?: boolean; flights: Flight[] }
@@ -18,12 +18,18 @@ export function toursOf(flights: Flight[], homeBase: string, code: (icao: string
   const found: Open[] = []
   let open: Open | undefined
   for (const f of real) {
-    if (f.kind !== 'flight' || !f.dep || !f.arr || f.dep === f.arr) continue
+    const passenger = isPositioning(f)
+    if ((f.kind !== 'flight' && !passenger) || !f.dep || !f.arr || f.dep === f.arr) continue
     if (open && (days(open.end.slice(0, 10), f.date) > 14 || f.dep === open.stops[0])) open = undefined
     const last = found.at(-1)
     if (!open && last?.closed && last.stops.at(-1) === f.dep && last.stops[0] === f.dep && f.off &&
       Date.parse(`${f.date}T${f.off}Z`) - Date.parse(`${last.end}Z`) < 10 * 3_600_000) { open = last; open.closed = false }
-    if (!open) found.push(open = { id: `tour-${f.id}`, from: f.date, end: '', stops: [f.dep], closed: false, crewed: f.operation === 'MP', flights: [] })
+    // Zurück zur Home Base positioniert: gehört noch zur Tour davor.
+    if (!open && passenger && last?.closed && last.stops.at(-1) === f.dep && days(last.end.slice(0, 10), f.date) <= 2) { open = last; open.closed = false }
+    if (!open) found.push(open = { id: '', from: f.date, end: '', stops: [f.dep], closed: false, crewed: false, flights: [] })
+    // Die Nummer der Tour kommt vom ersten eigenen Flug, damit sie bleibt, wenn später eine Positionierung davor dazukommt.
+    if (!open.flights.some(x => x.kind === 'flight')) open.id = `tour-${f.id}`
+    open.crewed ||= passenger || f.operation === 'MP'
     open.end = endOf(f)
     open.stops.push(f.arr)
     open.flights.push(f)
@@ -42,6 +48,23 @@ export function toursOf(flights: Flight[], homeBase: string, code: (icao: string
     else tours.push(sim = { id: `tour-${f.id}`, from: f.date, to: f.date, title: 'Simulator', purpose: 'away', done: true, sim: true, flights: [] })
   }
   return tours.sort((a, b) => b.from.localeCompare(a.from))
+}
+
+/** Lücke zwischen zwei Flügen als Crew: `leg` ist die Vorlage für die Positionierung dazwischen, ihr Tag steht noch nicht fest. */
+export interface Gap { id: string; days: string[]; leg: Flight }
+/** Wo jemand nicht dort weiterfliegt, wo er gelandet ist. Erst ab 2026, weil es für frühere Jahre keine Sätze in der App gibt. */
+export function gapsOf(flights: Flight[], homeBase: string): Gap[] {
+  const legs = flights.filter(f => !f.draft && !f.deleted && f.off && f.on && f.dep && f.arr && (isPositioning(f) || (f.kind === 'flight' && f.operation === 'MP')))
+    .sort((a, b) => (a.date + a.off).localeCompare(b.date + b.off))
+  return homeBase ? legs.slice(1).flatMap((next, i): Gap[] => {
+    const last = legs[i]
+    if (last.arr === next.dep || next.date < '2026') return []
+    const from = endOf(last).slice(0, 10)
+    const all = Array.from({ length: days(from, next.date) + 1 }, (_, n) => new Date(Date.parse(from) + n * DAY).toISOString().slice(0, 10))
+    // Von der Home Base weg kommen nur die Tage kurz vor dem Flug in Frage, zurück nur die kurz danach.
+    const choice = last.arr === homeBase ? all.slice(-3) : next.dep === homeBase ? all.slice(0, 3) : all.slice(0, 15)
+    return [{ id: `gap-${next.id}`, days: choice, leg: { ...emptyFlight(), kind: 'duty', dutyType: 'positioning', date: '', dep: last.arr, arr: next.dep } }]
+  }) : []
 }
 
 /** Was nur der Mensch weiß. */

@@ -10,7 +10,7 @@ import { MoreView, type Page } from './MoreView'
 import { StatsView } from './StatsView'
 import { recalculateNight } from './nightTime'
 import { startSync, syncSoon } from './sync'
-import { noDefaults, returnFlight, type Flight } from './model'
+import { noDefaults, isPositioning, returnFlight, type Flight } from './model'
 import { Icon } from './ui'
 
 type Tab = 'flights' | 'limits' | 'stats' | 'crew' | 'more'
@@ -74,6 +74,7 @@ export function App() {
           duty={editing === 'duty'}
           aircraft={aircraft}
           flights={logbook}
+          legs={flights.filter(f => !f.draft && f.id !== (typeof editing === 'string' ? '' : editing.id) && (isPositioning(f) || f.operation === 'MP'))}
           defaults={defaults}
           expiries={expiries}
           onSaved={text => setSaved({ text })}
@@ -90,12 +91,12 @@ export function App() {
           {tab === 'flights' && <ExpiryNotice expiries={expiries} onOpen={() => show('more', 'expiries')} />}
           {tab === 'flights' &&
             <FlightList flights={logbook} tracks={tracks} aircraft={aircraft} defaults={defaults} onOpen={open}
-              onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
+              positioning={flights.filter(isPositioning)} onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
           {tab === 'limits' && <LimitsView flights={flights} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' &&
             <CrewView flights={logbook.filter(f => f.kind === 'flight')} tracks={tracks} aircraft={aircraft} ownName={defaults.ownName ?? ''} onOpen={open} />}
-          {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} roster={flights} defaults={defaults} expiries={expiries} start={morePage} />}
+          {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} roster={flights} defaults={defaults} expiries={expiries} start={morePage} onPosition={f => open('new', f)} />}
         </main>
         <nav aria-label="Main">
           <img src={`${import.meta.env.BASE_URL}volando-192.png`} alt="" />
