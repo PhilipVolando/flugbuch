@@ -113,12 +113,10 @@ export interface Format {
 }
 
 export const formats = {
-  easa: { label: 'EASA' },
-  nfl: { label: 'Germany (NfL 2021-2-602, LBA)', authority: 'NfL 2021-2-602' },
+  // Deutschland (NfL 2021-2-602) und die Schweiz folgen dem EASA-Muster ohne eigene Spalten.
+  easa: { label: 'EASA (incl. Germany, Switzerland)', hint: 'For an application in Switzerland, sign every page.' },
   uk: { label: 'United Kingdom (UK CAA)', authority: 'UK CAA',
     cover: ['CAA reference number', 'Date', 'Signature'], hint: 'Fill in and sign the cover by hand, or sign the file electronically.' },
-  ch: { label: 'Switzerland (FOCA/BAZL)', authority: 'FOCA',
-    hint: 'Sign every page. If FOCA needs your hours confirmed, this is part of the licence application.' },
   ie: { label: 'Ireland (IAA)', authority: 'IAA', columns: irishColumns,
     hint: 'PICUS counts as PIC. Each PICUS flight needs the signature of the PIC and their licence number in the remarks.' },
   faa: { label: 'USA (FAA)', rule: '14 CFR 61.51', columns: faaColumns, sailplane: faaColumns,

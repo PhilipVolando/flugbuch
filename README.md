@@ -16,7 +16,7 @@ npm run build    # Ausgabe in dist/
 - Langes Drücken auf einen Flug legt den Rückflug an
 - Weltkarte der geflogenen Strecken
 - Standardwerte für neue Flüge, einzelne Felder ausblendbar
-- PDF-Export mit Seitensummen und Unterschriften, wählbar nach EASA, NfL 2021-2-602, Großbritannien, Schweiz, Irland und FAA, je ein eigenes Logbuch für Flugzeug, TMG und Segelflug (`formats` in `src/exportPdf.ts`)
+- PDF-Export mit Seitensummen und Unterschriften, wählbar nach EASA (auch für Deutschland und die Schweiz), Großbritannien, Irland und FAA, je ein eigenes Logbuch für Flugzeug, TMG und Segelflug (`formats` in `src/exportPdf.ts`)
 - Kategorie je Luftfahrzeug (Flugzeug, TMG, Segelflugzeug), Startart bei Segelflugzeugen, Felder für die FAA einschaltbar
 - Ablaufdaten für Medical, Ratings, Sprachlevel und anderes mit Hinweis beim Öffnen
 - Verlauf jeder EASA-Grenze als Graph (Limits, Karte antippen)
