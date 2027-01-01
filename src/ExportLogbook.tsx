@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { db } from './db'
 import { localToday } from './expiry'
-import { formats, logbookPdf, type FormatKey } from './exportPdf'
+import { books, formats, logbookPdf, type Format, type FormatKey } from './exportPdf'
 import { saveFile } from './saveFile'
-import type { Defaults } from './model'
+import type { Category, Defaults } from './model'
 
 export function ExportLogbook({ defaults }: { defaults: Defaults }) {
   const [message, setMessage] = useState('')
   const [format, setFormat] = useState<FormatKey>('easa')
+  const [category, setCategory] = useState<Category>('aeroplane')
+  const { hint }: Format = formats[format]
   const holder = { name: (defaults.ownName ?? '').trim(), licenceNumber: defaults.licenceNumber, address: defaults.address }
   const missing = [!holder.name && 'name', !holder.licenceNumber && 'licence number', !holder.address && 'address'].filter(Boolean)
 
@@ -15,8 +17,8 @@ export function ExportLogbook({ defaults }: { defaults: Defaults }) {
     setMessage('')
     try {
       const today = localToday()
-      const pdf = logbookPdf(await db.flights.toArray(), await db.aircraft.toArray(), holder, today, await db.signatures.toArray(), format)
-      await saveFile(new File([pdf], `logbook-${format}-${today}.pdf`, { type: 'application/pdf' }))
+      const pdf = logbookPdf(await db.flights.toArray(), await db.aircraft.toArray(), holder, today, await db.signatures.toArray(), format, category)
+      await saveFile(new File([pdf], `logbook-${format}-${category}-${today}.pdf`, { type: 'application/pdf' }))
     } catch (e) {
       setMessage((e as Error).message)
     }
@@ -28,7 +30,13 @@ export function ExportLogbook({ defaults }: { defaults: Defaults }) {
           {(Object.keys(formats) as FormatKey[]).map(key => <option key={key} value={key}>{formats[key].label}</option>)}
         </select>
       </label>
-      <p>{formats[format].hint}</p>
+      <label className="field"><span>Aircraft</span>
+        <select value={category} onChange={e => { setCategory(e.target.value as Category); setMessage('') }}>
+          {(Object.keys(books) as Category[]).map(key => <option key={key} value={key}>{books[key].label}</option>)}
+        </select>
+      </label>
+      {category === 'sailplane' && <p className="hint">Put aerobatic or cloud flying in the remarks.</p>}
+      {hint && <p className="hint">{hint}</p>}
       {missing.length > 0 && <p className="hint">Missing on the cover: {missing.join(', ')}. You can enter this under More &gt; Defaults.</p>}
       <button className="primary wide" onClick={run}>Export PDF</button>
       {message && <p role="status">{message}</p>}

@@ -4,7 +4,7 @@ import { Pdf, wrap } from './pdf'
 /*
  * Flugbuch als PDF, je Seite mit den Summen „this page“, „previous pages“ und „total time“ sowie der
  * Bestätigung mit Unterschrift. Grundlage ist das Muster in AMC1 FCL.050 für Flugzeuge (Spalten 1 bis 12),
- * die anderen Arten weichen in Spalten, Aufteilung oder Deckblatt davon ab (siehe `formats`).
+ * die anderen Arten weichen in Spalten oder Deckblatt davon ab (siehe `formats`).
  */
 const PAGE = { width: 842, height: 595 } // A4 quer
 const LEFT = 20
@@ -69,8 +69,8 @@ const sailplaneColumns: Column[] = [
   { group: '|Departure', title: 'Time', width: 34, value: r => r.flight?.off ?? '' },
   { group: '|Arrival', title: 'Place', width: 50, value: r => r.flight?.arr ?? '' },
   { group: '|Arrival', title: 'Time', width: 34, value: r => r.flight?.on ?? '' },
-  { group: '|Sailplane or TMG', title: 'Type, model', width: 70, left: true, value: makeAndModel },
-  { group: '|Sailplane or TMG', title: 'Registration', width: 50, value: registration },
+  { group: '|Sailplane', title: 'Type, model', width: 70, left: true, value: makeAndModel },
+  { group: '|Sailplane', title: 'Registration', width: 50, value: registration },
   { group: '|Launch', title: 'W F A E G', width: 36, value: r => r.flight?.launch ?? '' },
   { group: '|Name(s) of PIC', title: '', width: 82, left: true, value: r => r.pic },
   summed('|Total time', 'of flight', 40, 'total'),
@@ -102,34 +102,35 @@ const faaColumns: Column[] = [
   remarksColumn(122),
 ]
 
-interface Section { title: string; categories: Category[]; columns: Column[]; fstd?: boolean }
-interface Format {
+export interface Format {
   label: string
-  norm: string // steht auf dem Deckblatt
-  sections: Section[] // jeder Abschnitt hat eigene Seiten und Summen
+  authority?: string // steht auf dem Deckblatt vor der Regel
+  rule?: string // statt AMC1 FCL.050 oder SFCL.050
+  columns?: Column[] // statt des EASA-Musters
+  sailplane?: Column[] // ebenso für Segelflugzeuge
   cover?: string[] // zusätzliche Zeilen zum Ausfüllen auf dem Deckblatt
-  hint: string
+  hint?: string
 }
-const aeroplanes = (columns = easaColumns): Section[] => [{ title: '', categories: ['aeroplane', 'tmg'], columns, fstd: true }]
 
 export const formats = {
-  easa: { label: 'EASA – aeroplane (LAPL, PPL, CPL, ATPL)', norm: 'AMC1 FCL.050', sections: aeroplanes(),
-    hint: 'Aeroplanes, TMG and simulator sessions. Sailplanes are in the SPL logbook.' },
-  spl: { label: 'EASA – sailplane (SPL)', norm: 'AMC1 SFCL.050', hint: 'Sailplanes, and TMG on separate pages. Put aerobatic or cloud flying in the remarks.',
-    sections: [{ title: 'Sailplanes', categories: ['sailplane'], columns: sailplaneColumns }, { title: 'TMG', categories: ['tmg'], columns: sailplaneColumns }] },
-  nfl: { label: 'Germany (NfL 2021-2-602, LBA)', norm: 'NfL 2021-2-602, AMC1 FCL.050 and AMC1 SFCL.050',
-    hint: 'All flights, with separate pages and totals for aeroplanes, TMG and sailplanes.',
-    sections: [{ title: 'Aeroplanes', categories: ['aeroplane'], columns: easaColumns, fstd: true },
-      { title: 'TMG', categories: ['tmg'], columns: easaColumns }, { title: 'Sailplanes', categories: ['sailplane'], columns: sailplaneColumns }] },
-  uk: { label: 'United Kingdom (UK CAA)', norm: 'UK CAA, AMC1 FCL.050', sections: aeroplanes(),
+  easa: { label: 'EASA' },
+  nfl: { label: 'Germany (NfL 2021-2-602, LBA)', authority: 'NfL 2021-2-602' },
+  uk: { label: 'United Kingdom (UK CAA)', authority: 'UK CAA',
     cover: ['CAA reference number', 'Date', 'Signature'], hint: 'Fill in and sign the cover by hand, or sign the file electronically.' },
-  ch: { label: 'Switzerland (FOCA/BAZL)', norm: 'FOCA, AMC1 FCL.050', sections: aeroplanes(),
+  ch: { label: 'Switzerland (FOCA/BAZL)', authority: 'FOCA',
     cover: ['Hours confirmed by', 'Date, stamp, signature'], hint: 'Sign every page. An approved body such as an ATO or examiner confirms the hours on the cover.' },
-  ie: { label: 'Ireland (IAA)', norm: 'IAA, AMC1 FCL.050', sections: aeroplanes(irishColumns),
+  ie: { label: 'Ireland (IAA)', authority: 'IAA', columns: irishColumns,
     hint: 'PICUS counts as PIC. Each PICUS flight needs the signature of the PIC and their licence number in the remarks.' },
-  faa: { label: 'USA (FAA)', norm: '14 CFR 61.51', sections: [{ title: '', categories: ['aeroplane', 'tmg', 'sailplane'], columns: faaColumns, fstd: true }],
+  faa: { label: 'USA (FAA)', rule: '14 CFR 61.51', columns: faaColumns, sailplane: faaColumns,
     hint: 'PIC is your EASA PIC time, SIC your co-pilot time including PICUS. Check both against 14 CFR 61.51 (e) and (f). Solo and instrument time are printed only where you entered them (More > Defaults > FAA).' },
 } satisfies Record<string, Format>
+
+/** Je Kategorie ein eigenes Logbuch, damit kein Flug doppelt vorkommt. Simulatorsitzungen stehen bei den Flugzeugen. */
+export const books: Record<Category, { label: string; title: string; rule: string }> = {
+  aeroplane: { label: 'Aeroplane (LAPL, PPL, CPL, ATPL)', title: 'Aeroplanes', rule: 'AMC1 FCL.050' },
+  tmg: { label: 'TMG', title: 'TMG', rule: 'AMC1 FCL.050, AMC1 SFCL.050' },
+  sailplane: { label: 'Sailplane (SPL)', title: 'Sailplanes', rule: 'AMC1 SFCL.050' },
+}
 export type FormatKey = keyof typeof formats
 
 /** Bestätigte Flüge und Simulatorsitzungen, älteste zuerst. */
@@ -166,13 +167,13 @@ export function addUp(rows: Row[], start: Totals = {}): Totals {
 
 export interface Holder { name: string; licenceNumber?: string; address?: string }
 
-function cover(pdf: Pdf, holder: Holder, format: Format, rows: Row[], printed: string) {
+function cover(pdf: Pdf, holder: Holder, norm: string, extra: string[], rows: Row[], printed: string) {
   pdf.addPage()
   pdf.text('PILOT LOGBOOK', PAGE.width / 2, 110, 30, { bold: true, align: 'center' })
-  pdf.text(format.norm, PAGE.width / 2, 134, 11, { align: 'center' })
+  pdf.text(norm, PAGE.width / 2, 134, 11, { align: 'center' })
   const [first = '', second = ''] = wrap((holder.address ?? '').replace(/\s*\n\s*/g, ', '), 290, 12 * 1.06, 2)
   const fields = [['Holder’s name', holder.name], ['Holder’s licence number', holder.licenceNumber ?? ''], ['Holder’s address', first], ['', second],
-    ...(format.cover ?? []).map(label => [label, ''])]
+    ...extra.map(label => [label, ''])]
   fields.forEach(([label, value], i) => {
     const y = 190 + i * 38
     pdf.text(label, 190, y, 12)
@@ -213,27 +214,22 @@ function head(pdf: Pdf, columns: Column[]) {
   }
 }
 
-export function logbookPdf(entries: Flight[], aircraft: Aircraft[], holder: Holder, printed: string, signatures: Signature[] = [], key: FormatKey = 'easa'): string {
+export function logbookPdf(entries: Flight[], aircraft: Aircraft[], holder: Holder, printed: string, signatures: Signature[] = [], key: FormatKey = 'easa', category: Category = 'aeroplane'): string {
   const format: Format = formats[key]
   const signed = new Map(signatures.filter(s => !s.deleted).map(s => [s.id, s.png]))
-  const rows = logbookRows(entries, aircraft, holder.name)
-  const sections = format.sections
-    .map(s => ({ ...s, rows: rows.filter(r => r.fstd ? s.fstd : s.categories.includes(categoryOfRow(r))) }))
-    .filter(s => s.rows.length)
-  if (!sections.length) throw new Error(rows.length ? 'There are no confirmed entries for this type of logbook.' : 'There are no confirmed entries to export yet.')
+  const all = logbookRows(entries, aircraft, holder.name)
+  if (!all.length) throw new Error('There are no confirmed entries to export yet.')
+  const book = books[category]
+  const rows = all.filter(r => r.fstd ? category === 'aeroplane' : categoryOfRow(r) === category)
+  if (!rows.length) throw new Error(`There are no confirmed entries for ${book.title}.`)
+  const columns = category === 'sailplane' ? format.sailplane ?? sailplaneColumns : format.columns ?? easaColumns
   const pdf = new Pdf(PAGE.width, PAGE.height)
-  cover(pdf, holder, format, sections.flatMap(s => s.rows), printed)
-  const pages = sections.reduce((sum, s) => sum + Math.ceil(s.rows.length / rowsPerPage), 0)
-  let first = 1
-  for (const s of sections) {
-    const title = ['Pilot logbook', s.title, holder.name].filter(Boolean).join(' – ')
-    sectionPages(pdf, s.rows, s.columns, signed, title, first, pages)
-    first += Math.ceil(s.rows.length / rowsPerPage)
-  }
+  cover(pdf, holder, [book.title, format.authority, format.rule ?? book.rule].filter(Boolean).join(' – '), format.cover ?? [], rows, printed)
+  tablePages(pdf, rows, columns, signed, ['Pilot logbook', book.title, holder.name].filter(Boolean).join(' – '))
   return pdf.build('Pilot logbook')
 }
 
-function sectionPages(pdf: Pdf, rows: Row[], columns: Column[], signed: Map<string, string>, title: string, firstPage: number, allPages: number) {
+function tablePages(pdf: Pdf, rows: Row[], columns: Column[], signed: Map<string, string>, title: string) {
   const WIDTH = widthOf(columns)
   const pages = Math.ceil(rows.length / rowsPerPage)
   const body = TOP + 44
@@ -249,7 +245,7 @@ function sectionPages(pdf: Pdf, rows: Row[], columns: Column[], signed: Map<stri
     const after = addUp(part, before)
     pdf.addPage()
     pdf.text(title, LEFT, 24, 9, { bold: true })
-    pdf.text(`Page ${firstPage + page} of ${allPages}`, LEFT + WIDTH, 24, 8, { align: 'right' })
+    pdf.text(`Page ${page + 1} of ${pages}`, LEFT + WIDTH, 24, 8, { align: 'right' })
     head(pdf, columns)
     pdf.shade(LEFT, foot, WIDTH - columns.at(-1)!.width, 3 * ROW)
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { addUp, formats, logbookPdf, logbookRows, rowsPerPage, type FormatKey } from '../src/exportPdf'
-import { emptyFlight, type Aircraft, type Flight } from '../src/model'
+import { emptyFlight, type Aircraft, type Category, type Flight } from '../src/model'
 import { grayPng } from '../src/grayPng'
 import { textWidth, winAnsi, wrap } from '../src/pdf'
 
@@ -58,7 +58,7 @@ test('Umbruch und Zeichensatz', () => {
   expect(lines.every(l => textWidth(l, 6) <= 30)).toBe(true)
 })
 
-test('Logbuch-Arten: Auswahl der Einträge, Abschnitte und Summen', () => {
+test('Logbuch-Arten: je Kategorie ein eigenes Logbuch, kein Eintrag doppelt', () => {
   const fleet = [...planes,
     { id: 'D1234', updatedAt: '', registration: 'D-1234', manufacturer: 'Schleicher', type: 'ASK 21', icaoType: 'AS21', category: 'sailplane' },
     { id: 'DKABC', updatedAt: '', registration: 'D-KABC', manufacturer: 'Scheibe', type: 'SF 25', icaoType: 'SF25', category: 'tmg' }] as Aircraft[]
@@ -68,18 +68,19 @@ test('Logbuch-Arten: Auswahl der Einträge, Abschnitte und Summen', () => {
     flight('c', { aircraftId: 'DKABC', operation: 'SP_SE', total: 45, copilot: 0, pic: 45 }),
     flight('s', { kind: 'fstd', total: 240, instrumentSimulated: 50 }),
   ]
-  const file = (key: FormatKey, list = entries) => logbookPdf(list, fleet, { name: 'Max', licenceNumber: 'DE.FCL.1', address: 'Weg 1\n12345 Ort' }, '2026-04-01', [], key)
-  const pages = (key: FormatKey) => file(key).match(/\/Type \/Page /g)!.length - 1 // ohne Deckblatt
-  expect((Object.keys(formats) as FormatKey[]).map(key => [key, pages(key)])).toEqual(
-    [['easa', 1], ['spl', 2], ['nfl', 3], ['uk', 1], ['ch', 1], ['ie', 1], ['faa', 1]])
-  expect(file('easa')).not.toContain('(D-1234)')
-  expect(file('spl')).not.toContain('(D-EABC)')
-  expect(file('spl')).toContain('(W)')
+  const file = (key: FormatKey, category: Category = 'aeroplane', list = entries) => logbookPdf(list, fleet, { name: 'Max', licenceNumber: 'DE.FCL.1', address: 'Weg 1\n12345 Ort' }, '2026-04-01', [], key, category)
+  const marks = { aeroplane: '(D-EABC)', tmg: '(D-KABC)', sailplane: '(D-1234)' }
+  for (const key of Object.keys(formats) as FormatKey[])
+    for (const category of Object.keys(marks) as Category[])
+      for (const [other, mark] of Object.entries(marks)) expect(file(key, category).includes(mark)).toBe(other === category)
+  expect(file('easa')).toContain('(4:00)')
+  expect(file('easa', 'tmg')).not.toContain('(4:00)')
+  expect(file('easa', 'sailplane')).toContain('(W)')
   expect(file('easa')).toContain('(Weg 1, 12345 Ort)')
-  expect(file('ie', [entries[0]])).toContain('(PICUS, PIC Erika')
-  expect(file('ie', [entries[0]])).not.toContain('(PICUS)')
-  expect(file('ie')).toContain('(1:15)') // 45 min PIC und 30 min PICUS
+  expect(file('ie', 'aeroplane', [entries[0]])).toContain('(PICUS, PIC Erika')
+  expect(file('ie', 'aeroplane', [entries[0]])).not.toContain('(PICUS)')
+  expect(file('ie')).toContain('(0:30)') // PICUS in der Spalte PIC
   expect(file('faa')).toContain('(0:50)')
   expect(file('faa')).toContain('(03/05/26)')
-  expect(() => file('spl', [entries[0]])).toThrow('this type of logbook')
+  expect(() => file('easa', 'sailplane', [entries[0]])).toThrow('Sailplanes')
 })
