@@ -7,7 +7,7 @@ import { Icon } from './ui'
 const weekday = (date: string) =>
   new Date(`${date}T00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
 
-function byMonth(flights: Flight[]) {
+export function byMonth(flights: Flight[]) {
   const months = new Map<string, Flight[]>()
   for (const f of flights) {
     const month = f.date.slice(0, 7)
@@ -18,23 +18,30 @@ function byMonth(flights: Flight[]) {
   return months
 }
 
+/** Kennung und Typ des Flugzeugs für die Zeile. */
+export function planeOf(f: Flight, aircraft: Map<string, Aircraft>) {
+  if (f.draft) return `${f.draft.registration} ${f.draft.type}`.trim()
+  const a = aircraft.get(f.aircraftId)
+  return `${a?.registration ?? ''} ${a?.icaoType || 'type missing'}`.trim()
+}
+
 type Status = 'done' | 'missing' | 'upcoming'
 
-/** Eine Zeile im Flugbuch: Tag, Strecke mit Zeiten, Flugzeug und Dauer. Langes Drücken oder Rechtsklick öffnet das Menü. */
-function Row({ flight: f, status, plane, tracked, onOpen, onMenu }: {
+/** Eine Zeile im Flugbuch: Tag, Strecke mit Zeiten, Flugzeug und Dauer. Langes Drücken oder Rechtsklick öffnet das Menü, falls es eines gibt. */
+export function Row({ flight: f, status, plane, tracked, onOpen, onMenu }: {
   flight: Flight
   status: Status
   plane: string
   tracked: boolean
   onOpen: (f: Flight) => void
-  onMenu: (f: Flight) => void
+  onMenu?: (f: Flight) => void
 }) {
   const press = useRef({ timer: 0, x: 0, y: 0, held: false })
   const cancel = () => clearTimeout(press.current.timer)
   useEffect(() => cancel, [])
   const menu = () => {
     cancel()
-    if (press.current.held || f.kind !== 'flight') return
+    if (!onMenu || press.current.held || f.kind !== 'flight') return
     press.current.held = true // das Loslassen danach öffnet den Eintrag nicht
     onMenu(f)
   }
@@ -50,7 +57,7 @@ function Row({ flight: f, status, plane, tracked, onOpen, onMenu }: {
         onClick={() => { if (!press.current.held) onOpen(f); press.current.held = false }}
         onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
         onPointerMove={e => { if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel() }}
-        onContextMenu={e => { if (f.kind === 'flight') { e.preventDefault(); menu() } }}>
+        onContextMenu={e => { if (onMenu && f.kind === 'flight') { e.preventDefault(); menu() } }}>
         <span className="day"><b>{f.date.slice(8)}</b><small>{weekday(f.date)}</small></span>
         <span className="grow">
           {f.kind === 'flight'
@@ -111,14 +118,9 @@ export function FlightList({ flights, tracks, aircraft, defaults, onOpen, onNew,
   const missing = drafts.filter(f => endOf(f) <= now)
   const upcoming = drafts.filter(f => endOf(f) > now)
 
-  const planeOf = (f: Flight) => {
-    if (f.draft) return `${f.draft.registration} ${f.draft.type}`.trim()
-    const a = byId.get(f.aircraftId)
-    return `${a?.registration ?? ''} ${a?.icaoType || 'type missing'}`.trim()
-  }
   const rows = (list: Flight[], status: Status) => (
     <ul className="list">
-      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
+      {list.map(f => <Row key={f.id} flight={f} status={status} plane={planeOf(f, byId)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
     </ul>
   )
 
