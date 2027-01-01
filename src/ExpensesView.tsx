@@ -2,16 +2,17 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
-import { buildTrips, changeTicket, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
+import { allowancesOf, type Allowances } from './allowances'
+import { buildTrips, changeTicket, toursOf, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
 import {
   ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, ROOM_CAP, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyRoom, emptyTrip, hasRoom, inputMoney, isTicket, laundryCost, legCost, mealsFor,
   phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
-  type Cost, type Expense, type Laundry, type Leg, type Pass, type Room, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
+  type Cost, type Expense, type Laundry, type Leg, type PaidMeals, type Pass, type Room, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
 import { mealRate, type Rate } from './mealRates'
 import { showDate, type Flight } from './model'
-import { loadAirports } from './night'
+import { loadAirports, type Airports } from './night'
 import { syncSoon } from './sync'
 import { Icon } from './ui'
 
@@ -350,6 +351,33 @@ function RoomForm({ room, isNew, onClose }: { room: Room; isNew: boolean; onClos
   )
 }
 
+function MealsForm({ entry, isNew, dueWith, ownCosts, onClose }: { entry: PaidMeals; isNew: boolean; dueWith: (breakfast: boolean) => Allowances; ownCosts: boolean; onClose: () => void }) {
+  const [m, setM] = useState(entry)
+  const { due, days, missing } = dueWith(m.breakfast)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    await store(m)
+    onClose()
+  }
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Meal allowances {m.year}</h2>
+      <p className="hint">From your flights and the official rates you are entitled to this for {days} days:</p>
+      <dl className="totals">
+        <div><dt>You are entitled to</dt><dd>{showMoney(due)}</dd></div>
+        <div><dt>Counts for your tax</dt><dd>{showMoney(Math.max(0, due - m.paid))}</dd></div>
+      </dl>
+      <div className="grid"><Money label="Paid tax-free by your employer (€)" value={m.paid} onChange={paid => setM(old => ({ ...old, paid }))} /></div>
+      <p className="hint">Usually in line 20 of your wage tax certificate (Lohnsteuerbescheinigung), otherwise in your monthly allowance statements. Leave out the taxed part. During the year enter what was paid so far.</p>
+      <Segments label="Did your employer pay for breakfast at the hotel?" value={m.breakfast ? 'yes' : 'no'} options={[['no', 'No'], ['yes', 'Yes']]} onChange={v => setM({ ...m, breakfast: v === 'yes' })} />
+      <p className="hint">Paid breakfast takes off 20 % of the full rate for each morning. Free crew meals on board can lower the amount further, ask your tax adviser. Positioning flights that are not in your logbook are missing here.</p>
+      {missing > 0 && <p className="hint bad">No official rate found for {missing} {missing === 1 ? 'day' : 'days'}. They are not included.</p>}
+      {ownCosts && <p className="hint bad">You also entered a “Meal allowance difference” under other costs. Delete it, otherwise it counts twice.</p>}
+      <Buttons entry={entry} isNew={isNew} onClose={onClose} />
+    </form>
+  )
+}
+
 /** Warum mal die Tickets und mal die Kilometer zählen. */
 const ticketRule = <>
   <p>The tax office compares two amounts for the whole year: everything you paid for trains and public transport, including your Deutschlandticket, and the distance allowance of €0.38 per km for all your ways to the home base. That includes days by car, taxi or car sharing. The higher amount counts, never both. Flight tickets always count on top.</p>
@@ -368,6 +396,8 @@ function HowItCounts() {
       <p>What you really paid counts, or €0.30 per driven km with your own car. A meal allowance is possible if you were away for more than 8 hours and your employer paid none.</p>
       <h3>Second home near your home base</h3>
       <p>Rent and utilities count up to {showMoney(ROOM_CAP)} a month, parking and necessary furniture on top. Single items above €800 net are usually spread over several years. One trip home per week counts: the flight ticket you paid, or the tickets or km as above, without the €4,500 limit. The app picks the trip with the highest ticket and ignores the others. You need your own household where you live and a work reason for the second home. The tax office may reject a room taken only for comfort.</p>
+      <h3>Meal allowances on your trips</h3>
+      <p>Only the part your employer did not pay tax-free counts. The app works out each day from your flights: the lower rate on the first and last day, the full rate in between, for the place you reached before midnight. A day trip needs more than 8 hours from first off-block to last on-block. Simulator days are asked separately.</p>
       <h3>Going home</h3>
       <p>After every trip the app assumes that you went home. If you stayed, open the trip and choose “Stayed there”.</p>
       <h3>The first {showMoney(ALLOWANCE)}</h3>
@@ -552,21 +582,29 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const all = useLiveQuery(async () => (await db.expenses.toArray()).filter(e => !e.deleted))
   const today = localToday()
   const [year, setYear] = useState(Number(today.slice(0, 4)))
-  const [page, setPage] = useState<Entry | 'setup' | null>(null)
+  const [page, setPage] = useState<Entry | PaidMeals | 'setup' | null>(null)
   const [iata, setIata] = useState<Record<string, string>>({})
-  const [toIcao, setToIcao] = useState<Record<string, string>>({})
-  const rateOf: RateOf = (place, date) => mealRate(place, date, toIcao)
+  const [airports, setAirports] = useState<Airports>()
+  const rateOf: RateOf = (place, date) => mealRate(place, date, airports?.iata ?? {})
   useEffect(() => {
-    loadAirports().then(a => { setToIcao(a.iata); setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))) }, () => {})
+    loadAirports().then(a => { setAirports(a); setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))) }, () => {})
   }, [])
   const code = (icao: string) => iata[icao] ?? icao
   const built = useMemo(() => all && buildTrips(all, flights, homeBase, icao => iata[icao] ?? icao, today), [all, flights, homeBase, iata, today])
+  // Nicht gezählte Touren und solche mit eigenem Betrag bleiben beim Vergleich der Spesen außen vor.
+  const flown = useMemo(() => {
+    const own = new Set(all?.filter(e => e.kind === 'trip' && (e.state === 'skip' || e.meals)).map(e => e.id))
+    return toursOf(flights, homeBase, icao => icao, today).filter(t => t.done && t.to <= today && !own.has(t.id))
+  }, [all, flights, homeBase, today])
   if (!all || !built) return null
 
   const go = (next: typeof page) => { setPage(next); window.scrollTo(0, 0) }
   const close = () => go(null)
   const settings = all.filter(e => e.kind === 'settings')
   const back = (label: string, onClick: () => void) => <button type="button" className="back" onClick={onClick}><Icon name="back" />{label}</button>
+
+  const paidMeals = all.filter(e => e.kind === 'meals').find(e => e.year === year)
+  const dueWith = (breakfast: boolean): Allowances => airports ? allowancesOf(flown, year, airports, breakfast) : { due: 0, days: 0, missing: 0 }
 
   if (page) {
     const item = page !== 'setup' ? built.items.find(i => i.raw.id === page.id) : undefined
@@ -575,6 +613,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
       {back('Work expenses', close)}
       {page === 'setup' ? <Setup all={all} homeBase={homeBase && code(homeBase)} onClose={close} />
         : page.kind === 'trip' ? <TripForm trip={page} settings={settingsAt(settings, page.from)} rateOf={rateOf} isNew={isNew} item={item} onClose={close} />
+        : page.kind === 'meals' ? <MealsForm entry={page} isNew={isNew} dueWith={dueWith} ownCosts={all.some(e => e.kind === 'cost' && e.category === 'meals' && e.date.startsWith(`${year}-`))} onClose={close} />
         : page.kind === 'pass' ? <PassForm pass={page} isNew={isNew} onClose={close} />
         : <CostForm cost={page} isNew={isNew} onClose={close} />}
     </>
@@ -592,7 +631,8 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const current = Number(today.slice(0, 4))
   const years = [...new Set([current, year, current - 1, ...[...all.filter(e => e.kind === 'cost' || e.kind === 'pass'), ...built.items.map(i => i.raw)].map(e => Number(start(e).slice(0, 4)))])]
     .filter(y => y >= 2023).sort((a, b) => b - a)
-  const sum = yearTotal([...built.items.map(i => i.trip), ...all.filter(e => e.kind !== 'trip')], settings, year, today.slice(0, 7))
+  const meals = dueWith(!!paidMeals?.breakfast)
+  const sum = yearTotal([...built.items.map(i => i.trip), ...all.filter(e => e.kind !== 'trip')], settings, year, today.slice(0, 7), meals.due)
   const newDate = today.startsWith(`${year}-`) ? today : `${year}-12-31`
   const row = (i: Item) => (
     <li key={i.raw.id}>
@@ -623,6 +663,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
           <div><dt>Travel</dt><dd>{showMoney(sum.travel)}</dd></div>
           <div><dt>Hotels</dt><dd>{showMoney(sum.hotel)}</dd></div>
           {sum.room > 0 && <div><dt>Second home</dt><dd>{showMoney(sum.room)}</dd></div>}
+          {sum.meals > 0 && <div><dt>Meal allowances</dt><dd>{showMoney(sum.meals)}</dd></div>}
           <div><dt>Other costs</dt><dd>{showMoney(sum.costs)}</dd></div>
           {sum.applications > 0 && <div><dt>Job applications</dt><dd>{showMoney(sum.applications)}</dd></div>}
         </dl>
@@ -640,6 +681,12 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
           {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} room={hasRoom(all.filter(e => e.kind === 'room'), s.from.slice(0, 7))} />)}
         </ul>
       </section>}
+      {(meals.due > 0 || paidMeals) && <section><h2>Meal allowances</h2><ul className="list"><li>
+        <button onClick={() => go(paidMeals ?? { id: `meals-${year}`, updatedAt: '', kind: 'meals', year, paid: 0, breakfast: false })}>
+          <span className="grow"><strong>{paidMeals ? 'Compared with your employer' : 'Compare with your employer'}</strong><small>{meals.days} days, {showMoney(meals.due)} by official rates{!paidMeals && ', not counted yet'}</small></span>
+          {paidMeals ? <span className="time">{showMoney(sum.meals)}</span> : <Icon name="next" />}
+        </button>
+      </li></ul></section>}
       {done.length > 0 && <section><h2>Trips</h2><ul className="list">{done.map(row)}</ul></section>}
       {others.length > 0 && <section>
         <h2>Other costs</h2>

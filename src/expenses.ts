@@ -88,7 +88,14 @@ export interface Room extends Synced {
   parking: number
   household?: boolean // eigener Haushalt am Wohnort mit finanzieller Beteiligung, sonst zählt nichts
 }
-export type Expense = Trip | Cost | Pass | Room | TravelSettings
+/** Was der Arbeitgeber in einem Jahr an Verpflegungspauschalen steuerfrei gezahlt hat. Was zusteht, rechnet allowances.ts aus den Flügen. */
+export interface PaidMeals extends Synced {
+  kind: 'meals'
+  year: number
+  paid: number
+  breakfast: boolean // Frühstück im Hotel vom Arbeitgeber
+}
+export type Expense = Trip | Cost | Pass | Room | PaidMeals | TravelSettings
 
 export const noSettings: TravelSettings = { id: 'settings', updatedAt: '', kind: 'settings', mode: 'car' }
 export const emptyTrip = (s: TravelSettings, date: string): Trip => ({
@@ -188,7 +195,7 @@ export const ROOM_CAP = 100_000
 export const distanceAllowance = (km: number, year: number) =>
   year >= 2026 ? km * 38 : Math.min(km, 20) * 30 + Math.max(km - 20, 0) * 38
 
-export interface YearTotal { travel: number; hotel: number; room: number; costs: number; applications: number; total: number; above: number; missingKm: number
+export interface YearTotal { travel: number; hotel: number; room: number; meals: number; costs: number; applications: number; total: number; above: number; missingKm: number
   distance: number; tickets: number } // Entfernungspauschale aller Wege zur Home Base und die Tickets, nur der höhere Betrag zählt
 
 /**
@@ -199,9 +206,10 @@ export interface YearTotal { travel: number; hotel: number; room: number; costs:
  * (Rz. 2, 22 mit Beispielen 6 bis 8). Zuschüsse des Arbeitgebers mindern beides (§ 3 Nr. 15 EStG). Zeitkarten zählen bis `lastMonth`.
  * Mit einer Zweitwohnung zählt eine Heimfahrt je Woche, für sie gilt der Höchstbetrag nicht (Nr. 5 Satz 7 verweist nur auf Nr. 4 Satz 3 bis 5).
  * Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
+ * `mealsDue`: Verpflegungspauschalen aus den Flügen, es zählt nur, was der Arbeitgeber nicht steuerfrei gezahlt hat.
  * An einen anderen Dienstort: tatsächliche Kosten, eigenes Auto 0,30 € je gefahrenem Kilometer.
  */
-export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSettings[], year: number, lastMonth = '9999-12'): YearTotal {
+export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSettings[], year: number, lastMonth = '9999-12', mealsDue = 0): YearTotal {
   const inYear = (date: string) => date.startsWith(`${year}-`)
   let direct = 0, carKm = 0, otherKm = 0, tickets = 0, usesPublic = false, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
   const rooms = expenses.filter(e => e.kind === 'room').filter(r => !r.deleted && r.household)
@@ -256,10 +264,12 @@ export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSetti
   // Was in einem Monat unter dem Höchstbetrag bleibt, darf in anderen Monaten des Jahres genutzt werden.
   const sumOf = (key: 'rent' | 'parking') => rooms.reduce((sum, r) => sum + monthsOf(r).length * r[key], 0)
   const room = Math.min(sumOf('rent'), new Set(rooms.flatMap(monthsOf)).size * ROOM_CAP) + sumOf('parking')
-  const withoutUnion = travel + hotel + room + costs + applications
+  const paidMeals = expenses.filter(e => e.kind === 'meals').find(e => !e.deleted && e.year === year)
+  const meals = paidMeals ? Math.max(0, mealsDue - paidMeals.paid) : 0
+  const withoutUnion = travel + hotel + room + meals + costs + applications
   // Gewerkschaftsbeiträge zählen seit 2026 neben dem Pauschbetrag (§ 9a Satz 3 EStG).
   const above = year >= 2026 ? Math.max(0, withoutUnion - ALLOWANCE) + union : Math.max(0, withoutUnion + union - ALLOWANCE)
-  return { travel, hotel, room, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, distance, tickets }
+  return { travel, hotel, room, meals, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, distance, tickets }
 }
 
 /** „59,93“, „59.93“ und „1.234,50“ werden zu Cent. Leer ist 0. Unlesbares und Mehrdeutiges wie „1.234“ ist null. */

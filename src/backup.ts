@@ -63,7 +63,7 @@ export function checkSignatures(list: unknown): asserts list is Signature[] {
 
 /** Wirft, wenn es keine Liste von Kosten ist. */
 export function checkExpenses(list: unknown): asserts list is Expense[] {
-  if (!Array.isArray(list) || !list.every(e => isRecord(e) && ['trip', 'cost', 'pass', 'room', 'settings'].includes(String((e as { kind?: unknown }).kind))))
+  if (!Array.isArray(list) || !list.every(e => isRecord(e) && ['trip', 'cost', 'pass', 'room', 'meals', 'settings'].includes(String((e as { kind?: unknown }).kind))))
     throw new Error('The expenses cannot be read.')
 }
 
