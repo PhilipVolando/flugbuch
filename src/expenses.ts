@@ -1,4 +1,4 @@
-import { endOf, type Flight, type Synced } from './model'
+import type { Synced } from './model'
 
 /** Alle Beträge in Cent, alle Entfernungen in vollen Kilometern für die einfache Strecke. */
 export const travelModes = [['flight', 'Flight'], ['public', 'Train or public transport'], ['car', 'Own car'], ['shared', 'Taxi or car sharing'], ['none', 'No travel']] as const
@@ -8,7 +8,7 @@ export const wayModes = [['public', 'Public transport'], ['car', 'Own car'], ['s
 export type WayMode = (typeof wayModes)[number][0]
 export interface Way { mode: WayMode; cost: number; km?: number }
 /** `access` und `onward` gibt es nur bei Flügen. Ohne `access` gilt der Weg zum Flughafen aus den Einstellungen, ohne `onward` sind es 0 km. */
-export interface Leg { mode: TravelMode; cost: number; access?: Way; onward?: Way }
+export interface Leg { mode: TravelMode; cost: number; known?: boolean; access?: Way; onward?: Way } // known: auch 0 € ist ein eingetragener Preis
 
 /** Dienst an der Home Base, Dienst an einem anderen Ort oder Bewerbung. Davon hängt ab, wie der Weg zählt. */
 export const purposes = [
@@ -29,6 +29,11 @@ export interface Trip extends Synced {
   other: number
   meals?: number // Verpflegungspauschale, soweit nicht steuerfrei erstattet
   note: string
+  // Nur bei Einträgen aus Logbuch und Kalender, siehe autoExpenses.ts
+  state?: 'skip' | 'auto' // nicht zählen, oder die Änderungen verwerfen
+  ownDates?: boolean // Tage von Hand geändert
+  stayed?: boolean // danach nicht nach Hause gefahren
+  askHotel?: boolean
 }
 
 export const categories = [
@@ -52,6 +57,13 @@ export interface TravelSettings extends Synced {
   km?: number // Wohnung bis Home Base
   airportKm?: number // Wohnung bis Abflughafen
   airportMode?: WayMode // ohne Angabe Bahn und ÖPNV
+  onward?: Way // Zielflughafen bis Arbeitsort
+  from?: string // gültig ab, ohne Angabe schon immer
+  commute?: boolean // erst mit dieser Angabe entstehen Einträge automatisch
+  home?: string
+  airport?: string
+  simElsewhere?: boolean
+  simKm?: number // Wohnung bis Simulator
 }
 
 /** Zeitkarte wie das Deutschlandticket, Beträge je Monat. */
@@ -59,7 +71,7 @@ export interface Pass extends Synced {
   kind: 'pass'
   title: string
   from: string // YYYY-MM
-  to: string
+  to?: string // ohne Angabe läuft sie weiter
   price: number
   refund: number // steuerfreier Zuschuss des Arbeitgebers
 }
@@ -75,6 +87,17 @@ export const emptyCost = (date: string): Cost =>
 
 export const emptyPass = (year: number): Pass =>
   ({ id: crypto.randomUUID(), updatedAt: '', kind: 'pass', title: 'Deutschlandticket', from: `${year}-01`, to: `${year}-12`, price: 0, refund: 0 })
+
+export const isTicket = (e: Expense): e is Pass => e.kind === 'pass' && e.title === 'Deutschlandticket'
+export const covers = (p: Pass, month: string) => p.from <= month && (!p.to || month <= p.to)
+/** Monatspreis des Deutschlandtickets in Cent. */
+export const ticketPrice = (year: number) => year >= 2027 ? 6680 : year === 2026 ? 6300 : year === 2025 ? 5800 : 4900
+
+/** Einstellungen, die an einem Tag gelten. */
+export function settingsAt(list: TravelSettings | TravelSettings[], date: string): TravelSettings {
+  const all = [list].flat().sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''))
+  return all.filter(s => (s.from ?? '') <= date).at(-1) ?? all[0] ?? noSettings
+}
 
 export const accessOf = (leg: Leg, s: TravelSettings): Way => ({ mode: s.airportMode ?? 'public', cost: 0, ...leg.access, km: s.airportKm })
 
@@ -127,10 +150,10 @@ export interface YearTotal { travel: number; hotel: number; costs: number; appli
  * Zur Home Base (BMF-Schreiben vom 18.11.2021): Entfernungspauschale, je Weg zur Hälfte (Rz. 15). Flug mit den tatsächlichen Kosten,
  * dazu die Pauschale für die Wege zu und von den Flughäfen (Rz. 4). Bahn und ÖPNV höchstens 4.500 €, höhere Ticketkosten im Jahr
  * samt Zeitkarten gehen vor (Rz. 2, 10). Zuschüsse des Arbeitgebers mindern beides (§ 3 Nr. 15 EStG).
- * Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
+ * Zeitkarten zählen bis `lastMonth`. Taxi zählt nur mit der Pauschale (BFH VI R 26/20), Carsharing wird hier ebenso behandelt.
  * An einen anderen Dienstort: tatsächliche Kosten, eigenes Auto 0,30 € je gefahrenem Kilometer.
  */
-export function yearTotal(expenses: Expense[], settings: TravelSettings, year: number): YearTotal {
+export function yearTotal(expenses: Expense[], all: TravelSettings | TravelSettings[], year: number, lastMonth = '9999-12'): YearTotal {
   const inYear = (date: string) => date.startsWith(`${year}-`)
   let direct = 0, publicKm = 0, publicCost = 0, usesPublic = false, hotel = 0, costs = 0, union = 0, applications = 0, missingKm = 0
   for (const e of expenses) {
@@ -140,7 +163,8 @@ export function yearTotal(expenses: Expense[], settings: TravelSettings, year: n
       else if (e.category === 'application') applications += e.amount
       else costs += e.amount
     }
-    if (e.kind !== 'trip') continue
+    if (e.kind !== 'trip' || e.state) continue
+    const settings = settingsAt(all, e.from)
     for (const [leg, date] of [[e.there, e.from], [e.back, e.to]] as const) {
       if (!inYear(date) || leg.mode === 'none') continue
       const flight = leg.mode === 'flight'
@@ -171,7 +195,7 @@ export function yearTotal(expenses: Expense[], settings: TravelSettings, year: n
   let refund = 0
   for (const e of expenses) {
     if (e.deleted || e.kind !== 'pass' || !usesPublic) continue
-    const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(m => m >= e.from && m <= e.to).length
+    const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(m => covers(e, m) && m <= lastMonth).length
     publicCost += months * e.price
     refund += months * e.refund
   }
@@ -182,39 +206,6 @@ export function yearTotal(expenses: Expense[], settings: TravelSettings, year: n
   const above = year >= 2026 ? Math.max(0, withoutUnion - ALLOWANCE) + union : Math.max(0, withoutUnion + union - ALLOWANCE)
   return { travel, hotel, costs: costs + union, applications, total: withoutUnion + union, above, missingKm, publicDistance, publicTickets: publicCost }
 }
-
-export interface Tour { from: string; to: string; title: string; purpose: Purpose }
-
-/** Touren und Simulatortage aus dem Logbuch. Rundflüge und Entwürfe zählen nicht. */
-export function toursOf(flights: Flight[], homeBase: string, code: (icao: string) => string): Tour[] {
-  const real = flights.filter(f => !f.draft && !f.deleted).sort((a, b) => (a.date + a.off).localeCompare(b.date + b.off))
-  const tours: Tour[] = []
-  let open: { from: string; to: string; stops: string[] } | undefined
-  const close = () => {
-    if (open) tours.push({ from: open.from, to: open.to, title: open.stops.map(code).join('-'), purpose: homeBase && open.stops[0] !== homeBase ? 'away' : 'base' })
-    open = undefined
-  }
-  const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000
-  for (const f of real) {
-    if (f.kind !== 'flight' || !f.dep || !f.arr || f.dep === f.arr) continue
-    if (open && (days(open.to, f.date) > 14 || f.dep === open.stops[0])) close()
-    open ??= { from: f.date, to: f.date, stops: [f.dep] }
-    open.to = endOf(f).slice(0, 10)
-    open.stops.push(f.arr)
-    if (f.arr === open.stops[0] || f.arr === homeBase) close()
-  }
-  close()
-  let sim: Tour | undefined
-  for (const f of real.filter(f => f.kind === 'fstd')) {
-    if (sim && days(sim.to, f.date) <= 1) sim.to = f.date
-    else tours.push(sim = { from: f.date, to: f.date, title: 'Simulator', purpose: 'away' })
-  }
-  return tours.sort((a, b) => b.from.localeCompare(a.from))
-}
-
-/** Touren, zu denen es noch keinen Eintrag gibt, der sich zeitlich überschneidet. */
-export const openTours = (tours: Tour[], expenses: Expense[]) =>
-  tours.filter(t => !expenses.some(e => e.kind === 'trip' && !e.deleted && e.from <= t.to && e.to >= t.from))
 
 /** „59,93“, „59.93“ und „1.234,50“ werden zu Cent. Leer ist 0. Unlesbares und Mehrdeutiges wie „1.234“ ist null. */
 export function toCents(text: string): number | null {

@@ -27,9 +27,10 @@ const groups: { title: string; pages: [Page, string, string][] }[] = [
   ] },
 ]
 
-export function MoreView({ aircraft, flights, defaults, expiries, start }: {
+export function MoreView({ aircraft, flights, roster, defaults, expiries, start }: {
   aircraft: Aircraft[]
   flights: Flight[]
+  roster: Flight[] // samt Standby und anderen Diensten
   defaults: Defaults
   expiries: Expiry[]
   start: Page | null
@@ -41,6 +42,7 @@ export function MoreView({ aircraft, flights, defaults, expiries, start }: {
     window.scrollTo(0, 0)
   }
 
+  if (page === 'expenses') return <ExpensesView flights={roster} homeBase={defaults.homeBase ?? ''} onBack={() => go(null)} />
   if (page)
     return (
       <>
@@ -48,7 +50,6 @@ export function MoreView({ aircraft, flights, defaults, expiries, start }: {
         {page === 'expiries' && <ExpiryView expiries={expiries} />}
         {page === 'aircraft' && <AircraftList aircraft={aircraft} flights={flights} />}
         {page === 'defaults' && <DefaultsView defaults={defaults} aircraft={aircraft} />}
-        {page === 'expenses' && <ExpensesView flights={flights} homeBase={defaults.homeBase ?? ''} />}
         {page === 'sync' && <><header><h1>Sync</h1></header><div className="card"><SyncSettings /></div></>}
         {page === 'calendar' && <><header><h1>Calendar</h1></header><section className="card"><h2>Calendar link</h2><CalendarLink /></section><CalendarFile /></>}
         {page === 'files' && <BackupView defaults={defaults} />}

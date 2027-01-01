@@ -2,8 +2,7 @@ import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { createFullBackup, mergeExpenses, parseBackup } from '../src/backup'
 import { db, saveExpense } from '../src/db'
-import { emptyCost, emptyPass, emptyTrip, germanMeals, laundryCost, legCost, noSettings, openTours, phoneShare, toCents, toursOf, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
-import { emptyFlight, type Flight } from '../src/model'
+import { emptyCost, emptyPass, emptyTrip, germanMeals, laundryCost, legCost, noSettings, phoneShare, toCents, yearTotal, type TravelSettings, type Trip } from '../src/expenses'
 import { connect, sync } from '../src/sync'
 
 const settings: TravelSettings = { ...noSettings, km: 100 }
@@ -90,23 +89,6 @@ test('Pauschbetrag, Gewerkschaft und Jahreswechsel', () => {
 test('Beträge in deutscher und englischer Schreibweise', () => {
   expect(['59,93', '59.9', '1.234,50', '1,234.50', '1.234', '7', '', '59,933', 'abc', '-5'].map(toCents))
     .toEqual([5993, 5990, 123450, 123450, null, 700, 0, null, null, null])
-})
-
-const flight = (date: string, dep: string, arr: string, off = '10:00', on = '18:00'): Flight => ({ ...emptyFlight(), date, dep, arr, off, on })
-
-test('Touren aus dem Logbuch: Zwischenlandung, Nachtflug, anderer Startort, Simulator', () => {
-  const tours = toursOf([
-    flight('2026-03-01', 'XAAA', 'XBBB'), flight('2026-03-01', 'XBBB', 'XCCC', '19:00', '20:00'), flight('2026-03-04', 'XCCC', 'XAAA', '22:00', '07:00'),
-    flight('2026-04-01', 'XDDD', 'XBBB'), flight('2026-04-03', 'XCCC', 'XDDD'),
-    flight('2026-05-01', 'XEEE', 'XEEE'),
-    { ...emptyFlight(), kind: 'fstd', date: '2026-06-01' }, { ...emptyFlight(), kind: 'fstd', date: '2026-06-02' },
-  ], 'XAAA', icao => icao.slice(1))
-  expect(tours).toEqual([
-    { from: '2026-06-01', to: '2026-06-02', title: 'Simulator', purpose: 'away' },
-    { from: '2026-04-01', to: '2026-04-03', title: 'DDD-BBB-DDD', purpose: 'away' },
-    { from: '2026-03-01', to: '2026-03-05', title: 'AAA-BBB-CCC-AAA', purpose: 'base' },
-  ])
-  expect(openTours(tours, [trip({ from: '2026-03-05', to: '2026-03-05' }), trip({ from: '2026-04-02', deleted: true })])).toHaveLength(2)
 })
 
 test('Kosten kommen über eine eigene Datei auf das zweite Gerät und in die Sicherung', async () => {

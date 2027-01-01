@@ -94,7 +94,7 @@ export function App() {
           {tab === 'limits' && <LimitsView flights={flights} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' && <CrewView flights={logbook.filter(f => f.kind === 'flight')} ownName={defaults.ownName ?? ''} />}
-          {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} defaults={defaults} expiries={expiries} start={morePage} />}
+          {tab === 'more' && <MoreView aircraft={aircraft} flights={logbook} roster={flights} defaults={defaults} expiries={expiries} start={morePage} />}
         </main>
         <nav aria-label="Main">
           <img src={`${import.meta.env.BASE_URL}volando-192.png`} alt="" />

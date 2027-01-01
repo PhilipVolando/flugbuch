@@ -479,3 +479,27 @@ h2.with-info, h3.with-info { display: flex; }
 .proof { display: grid; justify-items: end; gap: 3px; }
 .list .proof small { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; font-weight: 600; color: var(--bar); }
 .list .proof .icon { width: 15px; height: 15px; color: inherit; }
+
+/* Kosten */
+.choice > small { display: block; margin-bottom: 4px; }
+.choice .segments { margin-bottom: 14px; }
+.choice .segments button { white-space: nowrap; font-size: .9rem; }
+.fixed { display: flex; align-items: center; min-height: 44px; }
+details.card { margin-bottom: 12px; }
+details.card > summary { list-style: none; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary .icon { color: var(--muted); transform: rotate(90deg); }
+details.card[open] > summary { margin-bottom: 12px; }
+details.card[open] > summary .icon { transform: rotate(-90deg); }
+details.card > h3 { margin: 16px 0 4px; }
+details.card > p { margin: 0 0 8px; color: var(--muted); }
+.total summary strong { display: block; font-size: 2rem; line-height: 1.25; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.total .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+.needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.needs strong, .needs small { display: block; }
+.plain { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; }
+.plain .icon { color: var(--muted); }
+.quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; align-items: end; margin-top: 10px; }
+.answers { display: flex; gap: 8px; margin-top: 10px; }
+.answers button { flex: 1; padding: 8px 4px; font-size: .9rem; }
+.adds { margin: 24px 0 16px; }
