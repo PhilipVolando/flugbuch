@@ -1,6 +1,6 @@
 /*
- * Pauschbeträge für Verpflegungsmehraufwendungen 2026 in Euro: voller Tag, dann An- und Abreisetag oder mehr als 8 Stunden.
- * Quelle: BMF-Schreiben vom 5.12.2025, GZ IV C 5 - S 2353/00094/007/012; Inland § 9 Abs. 4a EStG.
+ * Pauschbeträge für Verpflegungsmehraufwendungen in Euro: voller Tag, dann An- und Abreisetag oder mehr als 8 Stunden.
+ * Quelle: BMF-Schreiben vom 5.12.2025, GZ IV C 5 - S 2353/00094/007/012 (2026), und vom 22.12.2026, GZ IV C 5 - S 2353/00094/008/010 (2027); Inland § 9 Abs. 4a EStG.
  * Schlüssel ist der Anfang des ICAO-Codes, der längste passende gilt. Städte mit eigenem Satz stehen mit ganzem Code da.
  */
 const rates2026 = `
@@ -20,6 +20,18 @@ FA 29 20|FACT 33 22|FAOR FALA 36 24|UTA 28 19|UTD 27 18|UT 32 21|TT TA TD TG TK 
 K PA PH TI TJ 59 40|KATL 77 52|KBOS 63 42|KORD KMDW 65 44|KIAH KHOU 62 41|KLAX 64 43|KMIA 65 44|KJFK KLGA 66 44|KSFO 59 40|KIAD KDCA 66 44
 EGLL EGKK EGLC EGSS EGGW 66 44|MY MZ FS MT OR OA OS OY 63 42
 `
+const rates2027 = `
+UM 21 14|VA VE VI VO BK FX 22 15|GG VY ZM 23 16|FA LT 24 16|HE 26 17|SL VQ UTD 27 18|ED ET 28 14|FY UE UH UI UL UN UO UR US UU UW UMKK UTA 28 19
+UD NFT 29 20|UB GB LY UUEE UUDD UUWW 30 20|LQ NF VECC UT LTAC 32 21|LA OI UA UK FMM FMN FMS VN NSFA RJ RO LU 33 22|SK LE GE EP FACT 34 23
+LW OJ SE UCF VL GQ 35 24|HR EB VC GC VT DX VV FP 36 24|HT LB LR GV LYPG LYTV 38 25|AY DF MK RK EE SG 39 26|FN DB FB DT SU MM FL EPWA EPMO 40 27
+LK MH OP RP PT GM 41 28|FG SA WM WBG WBK VOBL LI FT GA VD LEMD 42 28|HA FI SC LEPA LTBJ 44 29|WBSB WA WI WQ WR HU UG PK 45 30
+LZ VG DG HH MG LD EV SB SD SI SJ SN SS SW VIDP 46 31|LG 47 32|HK ZB ZG ZH ZL ZP ZS ZU ZW ZY GO EY LIRF LIRA 48 32
+LJ MD LO RJTT RJAA EL MY MZ FS MT OR OA OS OY FW 50 33|SBBR MU HJ PTRO FQ RC SV 51 34|DN SP 52 35|FE FC LP VABB 53 36|TB EF C MP 54 36|FK 56 37
+Y ZBAA ZBAD LH GF K PA PH TI TJ 57 38|OB HB NZ EH TN 58 39|DA LL LM GU 59 40|MR DI OE 60 40|CYOW LN 62 41|CYVR OK FV 63 42|FO EI OO 64 43|GL 65 44
+FZ LF FME FMCZ TF SO NT NW TT TA TD TG TK TL TV SY SM 66 44|MN 68 45|SBGL SBRJ DR OL 69 46|LC VR LS KATL 70 47|WS 71 48|KIAD KDCA 72 48|YSCB 74 49
+EN 75 50|HD MS ES 77 52|EK BG 80 53|OT OM 81 54|LSZB 82 55|VHHH 83 56|EG LX MB MW TX KIAH KHOU 86 57|KJFK KLGA 87 58|KORD KMDW 94 63|BI KBOS 104 69
+KLAX 105 70|KSFO 106 71
+`
 
 /** Stadtcodes, die für mehrere Flughäfen stehen. */
 const cities: Record<string, string> = {
@@ -29,22 +41,27 @@ const cities: Record<string, string> = {
 
 /** Beträge in Cent. */
 export interface Rate { full: number; part: number }
-const table = new Map<string, Rate>()
-for (const entry of rates2026.trim().split(/[|\n]/)) {
-  const words = entry.split(' ')
-  const [full, part] = words.splice(-2).map(n => Number(n) * 100)
-  for (const code of words) table.set(code, { full, part })
+const parse = (text: string) => {
+  const table = new Map<string, Rate>()
+  for (const entry of text.trim().split(/[|\n]/)) {
+    const words = entry.split(' ')
+    const [full, part] = words.splice(-2).map(n => Number(n) * 100)
+    for (const code of words) table.set(code, { full, part })
+  }
+  return table
 }
+const tables: Record<string, Map<string, Rate>> = { 2026: parse(rates2026), 2027: parse(rates2027) }
 
 export const germany: Rate = { full: 2800, part: 1400 }
 
-/** Amtlicher Satz für einen Ort (IATA- oder ICAO-Code). Ohne Ort gilt das Inland. Ohne Ergebnis für andere Jahre als 2026 und unbekannte Orte. */
+/** Amtlicher Satz für einen Ort (IATA- oder ICAO-Code). Ohne Ort gilt das Inland. Ohne Ergebnis für Jahre ohne Tabelle und unbekannte Orte. */
 export function mealRate(place: string, date: string, iata: Record<string, string>): Rate | undefined {
   const key = place.trim().toUpperCase()
   if (!key) return germany
   const icao = cities[key] ?? iata[key] ?? (key.length === 4 ? key : '')
   if (/^E[DT]/.test(icao)) return germany
-  if (!date.startsWith('2026-')) return undefined
+  const table = tables[date.slice(0, 4)]
+  if (!table) return undefined
   for (let n = icao.length; n > 0; n--) {
     const rate = table.get(icao.slice(0, n))
     if (rate) return rate

@@ -73,6 +73,8 @@ test('Verpflegungspauschale im Inland und nach Ort', () => {
   expect([sum('2026-03-01', '2026-03-01'), sum('2026-03-01', '2026-03-02'), sum('2026-03-28', '2026-03-30')]).toEqual([1400, 2800, 5600])
   const iata = { AMS: 'EHAM', JFK: 'KJFK', MUC: 'EDDM' }
   expect(['', 'MUC', 'JFK', 'KSEA', 'NYC', 'XXX'].map(p => mealRate(p, '2026-05-01', iata)?.full)).toEqual([2800, 2800, 6600, 5900, 6600, undefined])
+  expect(['MUC', 'JFK', 'KSEA', 'EGLL', 'EGPH', 'LFPG', 'LGAV', 'LEMD', 'ESSA'].map(p => mealRate(p, '2027-05-01', iata)?.full)).toEqual([2800, 8700, 5700, 8600, 8600, 6600, 4700, 4200, 7700])
+  expect(mealRate('AMS', '2028-05-01', iata)).toBeUndefined()
   expect(mealRate('AMS', '2024-05-01', iata)).toBeUndefined()
   expect(yearTotal([trip({ purpose: 'away', ...legs('none'), meals: 5600 })], settings, 2026)).toMatchObject({ costs: 5600, total: 5600 })
 })
