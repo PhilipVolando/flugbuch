@@ -54,6 +54,7 @@ button:disabled { opacity: .5; cursor: default; }
   flex: 1; border: 0; background: none; color: var(--muted); padding: 6px 4px; border-radius: 9px; font-size: .95rem;
 }
 .segments button[aria-pressed=true] { background: var(--selected); color: var(--text); font-weight: 600; }
+@media (max-width: 359px) { .segments button { padding-inline: 2px; font-size: .85rem; } }
 .back { display: flex; align-items: center; gap: 2px; border: 0; background: none; color: var(--brand); padding: 0 8px 0 0; margin: -8px 0 4px -6px; }
 
 /* Text */

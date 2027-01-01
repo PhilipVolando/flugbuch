@@ -4,7 +4,9 @@ import { confirmed, groupBy, typeOf, type Group } from './stats'
 import { MapView } from './MapView'
 import { Segments } from './ui'
 
-function Table({ title, head, rows }: { title: string; head: string; rows: Group[] }) {
+function Table({ title, head, rows, limit }: { title: string; head: string; rows: Group[]; limit?: number }) {
+  const [all, setAll] = useState(false)
+  const shown = limit && !all ? rows.slice(0, limit) : rows
   if (!rows.length) return null
   return (
     <section className="card">
@@ -12,16 +14,18 @@ function Table({ title, head, rows }: { title: string; head: string; rows: Group
       <table>
         <thead><tr><th>{head}</th><th>Flights</th><th>Hours</th></tr></thead>
         <tbody>
-          {rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.count}</td><td>{formatMinutes(r.minutes)}</td></tr>)}
+          {shown.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.count}</td><td>{formatMinutes(r.minutes)}</td></tr>)}
         </tbody>
       </table>
+      {limit && rows.length > limit &&
+        <button className="wide" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${rows.length}`}</button>}
     </section>
   )
 }
 
 export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: Aircraft[] }) {
   const [year, setYear] = useState('')
-  const [view, setView] = useState<'summary' | 'map' | 'aircraft' | 'routes'>('summary')
+  const [view, setView] = useState<'summary' | 'map' | 'aircraft' | 'routes' | 'airports'>('summary')
   const planes = new Map(aircraft.map(a => [a.id, a]))
   const years = [...new Set(flights.filter(f => !f.draft).map(f => f.date.slice(0, 4)))]
   const chosen = useMemo(() => flights.filter(f => !f.draft && f.date.startsWith(year)), [flights, year])
@@ -55,7 +59,7 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
         </select>
       </header>
       <Segments label="View" value={view} onChange={setView}
-        items={[['summary', 'Summary'], ['map', 'Map'], ['aircraft', 'Aircraft'], ['routes', 'Routes']]} />
+        items={[['summary', 'Summary'], ['map', 'Map'], ['aircraft', 'Aircraft'], ['routes', 'Routes'], ['airports', 'Airports']]} />
       {chosen.length === 0 && <p className="hint">No confirmed flights yet.</p>}
       {view === 'summary' && <>
         <dl className="tiles">
@@ -69,14 +73,12 @@ export function StatsView({ flights, aircraft }: { flights: Flight[]; aircraft: 
       </>}
       {view === 'map' && <MapView flights={real} />}
       {view === 'aircraft' && <>
-        <Table title="By aircraft type" head="Type" rows={groupBy(real, f => [typeOf(f, planes)])} />
+        <Table title="By aircraft type" head="Type" limit={5} rows={groupBy(real, f => [typeOf(f, planes)])} />
         <Table title="By registration" head="Registration"
           rows={groupBy(real, f => [planes.get(f.aircraftId)?.registration ?? f.aircraftId])} />
       </>}
-      {view === 'routes' && <>
-        <Table title="By route" head="Route" rows={groupBy(real, f => [`${f.dep} – ${f.arr}`])} />
-        <Table title="By airport" head="Airport" rows={groupBy(real, f => [f.dep, f.arr])} />
-      </>}
+      {view === 'routes' && <Table title="By route" head="Route" rows={groupBy(real, f => [`${f.dep} – ${f.arr}`])} />}
+      {view === 'airports' && <Table title="By airport" head="Airport" rows={groupBy(real, f => [f.dep, f.arr])} />}
     </>
   )
 }
