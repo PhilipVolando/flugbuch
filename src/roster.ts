@@ -24,7 +24,7 @@ function periodDate(text: string) {
 }
 
 /** Fasst Textstücke gleicher Höhe zu Zeilen zusammen. */
-function rowsOf(items: Item[]): Row[] {
+export function rowsOf(items: Item[]): Row[] {
   const rows: Row[] = []
   for (const item of [...items].sort((a, b) => a.y - b.y)) {
     const row = rows.at(-1)

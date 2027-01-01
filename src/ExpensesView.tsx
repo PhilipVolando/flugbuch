@@ -5,35 +5,18 @@ import { db, saveExpense } from './db'
 import { allowancesOf, type Allowances } from './allowances'
 import { buildTrips, changeTicket, toursOf, usualTrip, type Item, type Need, type Standby } from './autoExpenses'
 import {
-  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, ROOM_CAP, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyRoom, emptyTrip, hasRoom, inputMoney, isTicket, laundryCost, legCost, mealsFor,
-  phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, toCents, washing, wayModes, yearTotal,
+  ACCOUNT_FLAT, ALLOWANCE, EQUIPMENT_FLAT, ROOM_CAP, accessOf, categories, covers, drying, emptyCost, emptyPass, emptyRoom, emptyTrip, hasRoom, isTicket, laundryCost, legCost, mealsFor,
+  phoneShare, priceIn, purposes, settingsAt, showMoney, ticketPrice, washing, wayModes, yearTotal,
   type Cost, type Expense, type Laundry, type Leg, type PaidMeals, type Pass, type Room, type TravelMode, type TravelSettings, type Trip, type Way, type WayMode,
 } from './expenses'
 import { localToday } from './expiry'
 import { mealRate, type Rate } from './mealRates'
 import { showDate, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
+import { Money, Segments, nameOf, period, store } from './expenseFields'
+import { ReceiptsView } from './ReceiptsView'
 import { syncSoon } from './sync'
 import { Icon } from './ui'
-
-async function store(e: Expense) {
-  await saveExpense(e)
-  syncSoon()
-}
-
-function Money({ label, value, known, onChange }: { label: string; value: number; known?: boolean; onChange: (cents: number, known: boolean) => void }) {
-  const [text, setText] = useState(known && !value ? '0.00' : inputMoney(value))
-  return (
-    <label className="field"><span>{label}</span>
-      <input inputMode="decimal" value={text} placeholder="0.00" onChange={e => {
-        const cents = toCents(e.target.value)
-        e.target.setCustomValidity(cents === null ? 'Please enter an amount such as 59.93.' : '')
-        setText(e.target.value)
-        if (cents !== null) onChange(cents, e.target.value.trim() !== '')
-      }} />
-    </label>
-  )
-}
 
 function Km({ label, value, required, onChange }: { label: string; value?: number; required?: boolean; onChange: (km?: number) => void }) {
   return (
@@ -44,16 +27,6 @@ function Km({ label, value, required, onChange }: { label: string; value?: numbe
   )
 }
 
-function Segments<T extends string>({ label, value, options, onChange }: { label: string; value?: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
-  return (
-    <div className="choice" role="group" aria-label={label}>
-      <small>{label}</small>
-      <div className="segments">
-        {options.map(([key, text]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>{text}</button>)}
-      </div>
-    </div>
-  )
-}
 const modes: [TravelMode, string][] = [['flight', 'Flight'], ['public', 'Train, bus'], ['car', 'Car'], ['shared', 'Taxi'], ['none', 'None']]
 type RateOf = (place: string, date: string) => Rate | undefined
 function Place({ label, value, onChange }: { label: string; value?: string; onChange: (v?: string) => void }) {
@@ -570,8 +543,6 @@ function StandbyCard({ standby, settings, homeBase, room }: { room: boolean; sta
 }
 
 const showMonth = (m: string) => new Date(`${m}-01T00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-const period = (a: string, b: string) => a === b ? showDate(a) : `${showDate(a)} – ${showDate(b)}`
-const nameOf = <T extends string>(list: readonly (readonly [T, string])[], key: T) => list.find(([k]) => k === key)![1]
 const paid = (t: Trip) => legCost(t.there, t.purpose) + legCost(t.back, t.purpose) + t.hotel + t.other + (t.meals ?? 0)
 
 const how: Record<TravelMode, string> = { flight: 'flight', public: 'train, bus', car: 'car', shared: 'taxi', none: '' }
@@ -582,7 +553,7 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const all = useLiveQuery(async () => (await db.expenses.toArray()).filter(e => !e.deleted))
   const today = localToday()
   const [year, setYear] = useState(Number(today.slice(0, 4)))
-  const [page, setPage] = useState<Entry | PaidMeals | 'setup' | null>(null)
+  const [page, setPage] = useState<Entry | PaidMeals | File[] | 'setup' | null>(null)
   const [iata, setIata] = useState<Record<string, string>>({})
   const [airports, setAirports] = useState<Airports>()
   const rateOf: RateOf = (place, date) => mealRate(place, date, airports?.iata ?? {})
@@ -606,6 +577,14 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
   const paidMeals = all.filter(e => e.kind === 'meals').find(e => e.year === year)
   const dueWith = (breakfast: boolean): Allowances => airports ? allowancesOf(flown, year, airports, breakfast) : { due: 0, days: 0, missing: 0 }
 
+  if (Array.isArray(page)) {
+    const now = settingsAt(settings, today)
+    return <>
+      {back('Work expenses', close)}
+      <ReceiptsView files={page} items={built.items} costs={all.filter(e => e.kind === 'cost')} today={today}
+        places={{ home: [now.home, now.airport].filter(n => n !== undefined), base: homeBase ? [code(homeBase)] : [] }} onClose={close} />
+    </>
+  }
   if (page) {
     const item = page !== 'setup' ? built.items.find(i => i.raw.id === page.id) : undefined
     const isNew = page !== 'setup' && !item && !all.some(e => e.id === page.id)
@@ -704,6 +683,9 @@ export function ExpensesView({ flights, homeBase, onBack }: { flights: Flight[];
       </section>}
       {skipped.length > 0 && <details className="card"><summary><strong>Not counted ({skipped.length})</strong><Icon name="next" /></summary><ul className="list">{skipped.map(row)}</ul></details>}
       <div className="grid adds">
+        <label className="button">Add receipt
+          <input type="file" multiple accept="image/*,application/pdf,.pdf" onChange={e => { if (e.target.files?.length) go([...e.target.files]) }} />
+        </label>
         <button onClick={() => go(emptyCost(newDate))}>Add cost</button>
         <button onClick={() => go(emptyTrip(settingsAt(settings, newDate), newDate))}>Add trip</button>
         <button onClick={() => go(emptyPass(year))}>Add travel pass</button>

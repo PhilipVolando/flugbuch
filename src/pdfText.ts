@@ -26,3 +26,23 @@ export async function pdfItems(data: ArrayBuffer): Promise<Item[]> {
     void task.destroy()
   }
 }
+
+/** Seiten als Bilder, für Scans ohne Text. `side` ist die längere Seite in Pixeln. */
+export async function pdfImages(data: ArrayBuffer, maxPages: number, side: number): Promise<HTMLCanvasElement[]> {
+  const task = getDocument({ data: new Uint8Array(data) })
+  try {
+    const pdf = await task.promise
+    const images: HTMLCanvasElement[] = []
+    for (let n = 1; n <= Math.min(pdf.numPages, maxPages); n++) {
+      const page = await pdf.getPage(n)
+      const { width, height } = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: side / Math.max(width, height) })
+      const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(viewport.width), height: Math.round(viewport.height) })
+      await page.render({ canvas, viewport }).promise
+      images.push(canvas)
+    }
+    return images
+  } finally {
+    void task.destroy()
+  }
+}
