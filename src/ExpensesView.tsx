@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { DateInput } from './DateInput'
 import { db, saveExpense } from './db'
@@ -14,6 +14,7 @@ import { mealRate, type Rate } from './mealRates'
 import { showDate, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { Money, Segments, nameOf, period, store } from './expenseFields'
+import { GapSheet } from './GapSheet'
 import { ReceiptsView } from './ReceiptsView'
 import { syncSoon } from './sync'
 import { Icon } from './ui'
@@ -528,19 +529,18 @@ function NeedCard({ item, rateOf, onOpen }: { item: Item; rateOf: RateOf; onOpen
   )
 }
 
-/** Fragt nach dem Weg zwischen zwei Flügen. Den Tag kennt nur der Mensch, er entscheidet über Spesensatz und FDP. */
-function GapCard({ gap, title, onPosition }: { gap: Gap; title: string; onPosition: (f: Flight) => void }) {
+/** Seltenere Einträge, von Hand. */
+function AddSheet({ options, onClose }: { options: [string, () => void][]; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
   return (
-    <li className="card">
-      <strong>{title}</strong><small>Did your employer position you there? If yes, on which day?</small>
-      <div className="answers">
-        <select className="grow" aria-label={`Day of positioning ${title}`} value="" onChange={e => onPosition({ ...gap.leg, date: e.target.value })}>
-          <option value="" disabled>Choose the day</option>
-          {gap.days.map(d => <option key={d} value={d}>{showDate(d)}</option>)}
-        </select>
-        <button type="button" onClick={() => store({ id: gap.id, updatedAt: '', kind: 'gap' })}>No</button>
+    <dialog ref={dialog} className="sheet" aria-labelledby="add-title" onClose={onClose} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div>
+        <h2 id="add-title" tabIndex={-1} autoFocus>Add by hand</h2>
+        {options.map(([label, run]) => <button key={label} className="wide" onClick={() => { onClose(); run() }}>{label}</button>)}
+        <button className="wide" onClick={onClose}>Cancel</button>
       </div>
-    </li>
+    </dialog>
   )
 }
 
@@ -572,6 +572,8 @@ export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flight
   const [page, setPage] = useState<Entry | PaidMeals | File[] | 'setup' | null>(null)
   const [iata, setIata] = useState<Record<string, string>>({})
   const [airports, setAirports] = useState<Airports>()
+  const [adding, setAdding] = useState(false)
+  const [gap, setGap] = useState<Gap | null>(null)
   const rateOf: RateOf = (place, date) => mealRate(place, date, airports?.iata ?? {})
   useEffect(() => {
     loadAirports().then(a => { setAirports(a); setIata(Object.fromEntries(Object.entries(a.iata).map(([short, icao]) => [icao, short]))) }, () => {})
@@ -619,6 +621,7 @@ export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flight
   const items = built.items.filter(i => thisYear(i.raw))
   const open = items.filter(i => i.needs.length > 0)
   const done = items.filter(i => !i.needs.length && !i.raw.state)
+  const months = [...done.reduce((map, i) => map.set(i.raw.from.slice(0, 7), [...(map.get(i.raw.from.slice(0, 7)) ?? []), i]), new Map<string, Item[]>())]
   const skipped = items.filter(i => i.raw.state === 'skip')
   const standby = built.standby.filter(thisYear)
   const gaps = gapsOf(flights, homeBase).filter(g => g.days.some(d => d.startsWith(`${year}-`)) && !all.some(e => e.id === g.id))
@@ -669,11 +672,25 @@ export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flight
         </p>}
         {sum.applications > 0 && <p className="hint">Applications for a job abroad may not be deductible.</p>}
       </details>
+      <div className="grid adds">
+        <label className="button primary">Add receipt
+          <input type="file" multiple accept="image/*,application/pdf,.pdf" onChange={e => { if (e.target.files?.length) go([...e.target.files]) }} />
+        </label>
+        <button onClick={() => setAdding(true)}>Add by hand</button>
+      </div>
+      {adding && <AddSheet onClose={() => setAdding(false)} options={[
+        ['Cost', () => go(emptyCost(newDate))], ['Trip', () => go(emptyTrip(settingsAt(settings, newDate), newDate))], ['Travel pass', () => go(emptyPass(year))],
+      ]} />}
+      {gap && <GapSheet gap={gap} title={`${code(gap.leg.dep)} → ${code(gap.leg.arr)}`} onPosition={onPosition} onClose={() => setGap(null)} />}
       {sum.missingKm > 0 && <p className="hint bad">Ways by car or train without a distance: {sum.missingKm}. Enter it under “My way to work” or in the trip, otherwise they count too little.</p>}
       {open.length + standby.length + gaps.length > 0 && <section>
         <h2>Needs you ({open.length + standby.length + gaps.length})</h2>
         <ul className="needs">
-          {gaps.map(g => <GapCard key={g.id} gap={g} title={`${code(g.leg.dep)} → ${code(g.leg.arr)}`} onPosition={onPosition} />)}
+          {gaps.map(g => <li key={g.id} className="card">
+            <button type="button" className="plain" onClick={() => setGap(g)}>
+              <span className="grow"><strong>{code(g.leg.dep)} → {code(g.leg.arr)}</strong><small>How did you get there?</small></span><Icon name="next" />
+            </button>
+          </li>)}
           {open.map(i => <NeedCard key={i.raw.id + i.needs.join()} item={i} rateOf={rateOf} onOpen={() => go(i.raw)} />)}
           {standby.map(s => <StandbyCard key={s.id} standby={s} settings={settingsAt(settings, s.from)} homeBase={homeBase && code(homeBase)} room={hasRoom(all.filter(e => e.kind === 'room'), s.from.slice(0, 7))} />)}
         </ul>
@@ -684,7 +701,15 @@ export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flight
           {paidMeals ? <span className="time">{showMoney(sum.meals)}</span> : <Icon name="next" />}
         </button>
       </li></ul></section>}
-      {done.length > 0 && <section><h2>Trips</h2><ul className="list">{done.map(row)}</ul></section>}
+      {done.length > 0 && <section>
+        <h2>Trips</h2>
+        {months.map(([month, list]) => (
+          <details key={month} className="card trips">
+            <summary><strong>{showMonth(month)}</strong><small>{list.length} {list.length === 1 ? 'trip' : 'trips'}</small><span className="time">{list.some(i => paid(i.trip)) ? showMoney(list.reduce((n, i) => n + paid(i.trip), 0)) : 'by km'}</span><Icon name="next" /></summary>
+            <ul className="list">{list.map(row)}</ul>
+          </details>
+        ))}
+      </section>}
       {others.length > 0 && <section>
         <h2>Other costs</h2>
         <ul className="list">
@@ -700,15 +725,7 @@ export function ExpensesView({ flights, homeBase, onPosition, onBack }: { flight
         </ul>
       </section>}
       {skipped.length > 0 && <details className="card"><summary><strong>Not counted ({skipped.length})</strong><Icon name="next" /></summary><ul className="list">{skipped.map(row)}</ul></details>}
-      <div className="grid adds">
-        <label className="button">Add receipt
-          <input type="file" multiple accept="image/*,application/pdf,.pdf" onChange={e => { if (e.target.files?.length) go([...e.target.files]) }} />
-        </label>
-        <button onClick={() => go(emptyCost(newDate))}>Add cost</button>
-        <button onClick={() => go(emptyTrip(settingsAt(settings, newDate), newDate))}>Add trip</button>
-        <button onClick={() => go(emptyPass(year))}>Add travel pass</button>
-        {ready && <button onClick={() => go('setup')}>My way to work</button>}
-      </div>
+      {ready && <button className="wide setup" onClick={() => go('setup')}>My way to work</button>}
       <HowItCounts />
     </>
   )

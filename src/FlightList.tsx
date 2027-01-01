@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react'
+import type { Gap } from './autoExpenses'
+import { GapSheet } from './GapSheet'
 import { RecencyCard } from './RecencyCard'
 import { blockTime, endOf, formatMinutes, isPositioning, roles, showDate, totals, type Aircraft, type Defaults, type Flight, type Track } from './model'
 import { belongs } from './track'
@@ -113,9 +115,11 @@ function Menu({ flight: f, onClose, onOpen, onReturn }: {
 
 const preview = 3 // so viele bevorstehende Flüge stehen ausgeklappt da
 
-export function FlightList({ flights, positioning, tracks, aircraft, defaults, onOpen, onNew, onReturn }: {
+export function FlightList({ flights, positioning, gaps, onPosition, tracks, aircraft, defaults, onOpen, onNew, onReturn }: {
   flights: Flight[]
   positioning: Flight[] // stehen dazwischen, zählen aber nirgends mit
+  gaps: Gap[]
+  onPosition: (f: Flight) => void
   tracks?: Map<string, Track>
   aircraft: Aircraft[]
   defaults: Defaults
@@ -125,6 +129,7 @@ export function FlightList({ flights, positioning, tracks, aircraft, defaults, o
 }) {
   const [all, setAll] = useState(false)
   const [menu, setMenu] = useState<Flight | null>(null)
+  const [asked, setAsked] = useState<Gap | null>(null)
   const byId = new Map(aircraft.map(a => [a.id, a]))
   const entries = flights.filter(f => !f.draft)
   const drafts = flights.filter(f => f.draft).reverse()
@@ -141,7 +146,14 @@ export function FlightList({ flights, positioning, tracks, aircraft, defaults, o
 
   const rows = (list: Flight[], status: Status) => (
     <ul className="list">
-      {list.map(f => isPositioning(f) ? <PositioningRow key={f.id} flight={f} onOpen={onOpen} /> : <Row key={f.id} flight={f} status={status} plane={planeOf(f, byId)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />)}
+      {list.map(f => {
+        const gap = gaps.find(g => g.id === `gap-${f.id}`) // die Liste läuft rückwärts, der Weg hierher steht also darunter
+        return <Fragment key={f.id}>
+          {isPositioning(f) ? <PositioningRow flight={f} onOpen={onOpen} />
+            : <Row flight={f} status={status} plane={planeOf(f, byId)} tracked={belongs(tracks?.get(f.id), f)} onOpen={onOpen} onMenu={setMenu} />}
+          {gap && <li className="gap"><button onClick={() => setAsked(gap)}><span className="day">?</span><span className="grow">{gap.leg.dep} → {gap.leg.arr}<small>How did you get there?</small></span><Icon name="next" /></button></li>}
+        </Fragment>
+      })}
     </ul>
   )
 
@@ -199,6 +211,7 @@ export function FlightList({ flights, positioning, tracks, aircraft, defaults, o
           ))}
         </section>
       )}
+      {asked && <GapSheet gap={asked} title={`${asked.leg.dep} → ${asked.leg.arr}`} onPosition={onPosition} onClose={() => setAsked(null)} />}
       {menu && <Menu flight={menu} onClose={() => setMenu(null)} onOpen={onOpen} onReturn={onReturn} />}
     </>
   )

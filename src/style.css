@@ -160,6 +160,10 @@ section.card, p.card { margin: 0 0 12px; }
 .sheet h2 { margin: 0 0 4px; }
 .sheet::backdrop { background: rgb(0 0 0 / .45); }
 .list .positioning > button { min-height: 0; padding-block: 8px; color: var(--muted); font-size: .85rem; }
+.list .gap > button { min-height: 0; padding-block: 10px; color: var(--brand); font-size: .9rem; box-shadow: inset 3px 0 var(--brand); }
+.pick-day { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.pick-day button { padding: 12px 4px; }
+.sheet h2:focus { outline: none; }
 .day { width: 30px; text-align: center; flex: none; }
 .day b { display: block; font-size: 1.15rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .route { display: flex; align-items: flex-start; gap: 10px; max-width: 230px; }
@@ -514,6 +518,9 @@ button.plain { width: 100%; display: flex; align-items: center; gap: 12px; paddi
 .quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; align-items: end; margin-top: 10px; }
 .answers { display: flex; gap: 8px; margin-top: 10px; }
 .answers button { flex: 1; padding: 8px 4px; font-size: .9rem; }
-.adds { margin: 24px 0 16px; }
+.adds { margin: 12px 0 16px; }
+.trips summary strong { flex: 1; }
+.trips .list { margin: 0 -2px; }
+.setup { margin: 24px 0 12px; }
 .adds .button { display: flex; align-items: center; justify-content: center; }
 .needs .trip { grid-column: 1 / -1; }

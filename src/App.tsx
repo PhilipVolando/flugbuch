@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { gapsOf } from './autoExpenses'
 import { CrewView } from './CrewView'
 import { db } from './db'
 import { ExpiryNotice } from './ExpiryView'
@@ -35,6 +36,7 @@ export function App() {
 
   const tracks = useLiveQuery(async () => new Map((await db.tracks.toArray()).map(t => [t.id, t])))
   const expiries = useLiveQuery(async () => (await db.expiries.toArray()).filter(e => !e.deleted))
+  const noGaps = useLiveQuery(async () => (await db.expenses.toArray()).filter(e => e.kind === 'gap' && !e.deleted).map(e => e.id))
   const defaults = useLiveQuery(async () => (await db.defaults.get('defaults')) ?? noDefaults)
 
   useEffect(startSync, [])
@@ -91,7 +93,8 @@ export function App() {
           {tab === 'flights' && <ExpiryNotice expiries={expiries} onOpen={() => show('more', 'expiries')} />}
           {tab === 'flights' &&
             <FlightList flights={logbook} tracks={tracks} aircraft={aircraft} defaults={defaults} onOpen={open}
-              positioning={flights.filter(isPositioning)} onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
+              positioning={flights.filter(isPositioning)} gaps={gapsOf(flights, defaults.homeBase ?? '').filter(g => noGaps && !noGaps.includes(g.id))} onPosition={f => open('new', f)}
+              onNew={() => open('new')} onReturn={f => open('new', returnFlight(f))} />}
           {tab === 'limits' && <LimitsView flights={flights} aircraft={aircraft} defaults={defaults} onOpen={open} onNew={() => open('duty')} />}
           {tab === 'stats' && <StatsView flights={logbook} aircraft={aircraft} />}
           {tab === 'crew' &&
