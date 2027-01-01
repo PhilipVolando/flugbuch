@@ -375,6 +375,7 @@ input::-webkit-date-and-time-value { text-align: left; }
 .clock[data-wrong][aria-invalid=true] { border-color: var(--danger); }
 .entry > div > .segments { margin: 0; }
 .hint + .field { margin-top: 12px; }
+.utc { margin: 12px 0 0; }
 @media (min-width: 900px) {
   .app { padding-left: 208px; }
   .app main { max-width: 880px; padding: 32px 32px 48px; }

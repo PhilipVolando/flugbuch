@@ -46,7 +46,7 @@ function Period({ label, rule, mark, from, to, max }: { label: string; rule: Rul
   const length = (to - from) / 60_000
   return (
     <div className="period">
-      <span><span className="with-info">{label}<RuleInfo rule={rule} mark={mark} /></span><small>{moment(from)} – {clock(to)}</small></span>
+      <span><span className="with-info">{label}<RuleInfo rule={rule} mark={mark} /></span><small>{moment(from)} – {clock(to)} UTC</small></span>
       <strong className={max !== undefined && length > max ? 'bad' : undefined}>
         {show(length)}{max !== undefined && <small>max {show(max)}</small>}
       </strong>
@@ -59,7 +59,7 @@ function fdpBasis(d: Duty) {
   if (d.inFlightRest) return `+${d.extraPilots} pilot${d.extraPilots === 2 ? 's' : ''}, class ${d.facility} rest facility`
   const report = d.reportLocal === undefined ? '' : `report ${String(Math.floor(d.reportLocal / 60)).padStart(2, '0')}:${String(d.reportLocal % 60).padStart(2, '0')}`
   return d.acclimatised === 'X' ? 'Acclimatisation unknown'
-    : d.acclimatised === 'D' ? `Acclimatised to local time, ${report}` : `Home base time applies, ${report}`
+    : d.acclimatised === 'D' ? `Acclimatised to local time, ${report} (not UTC)` : `Home base time applies, ${report} (not UTC)`
 }
 
 const monthName = (month: string) =>
@@ -83,14 +83,14 @@ function RecoveryCard({ blocks, months, now }: { blocks: RecoveryBlock[]; months
       {rows.map(b => (
         <div key={b.start}>
           <div className="period">
-            <span>Between recovery rests<small>{moment(b.start)} – {moment(b.start).slice(0, -5) === moment(b.end).slice(0, -5) ? clock(b.end) : moment(b.end)}</small></span>
+            <span>Between recovery rests<small>{moment(b.start)} – {moment(b.start).slice(0, -5) === moment(b.end).slice(0, -5) ? clock(b.end) : moment(b.end)} UTC</small></span>
             <strong className={over(b) ? 'bad' : undefined}>{show((b.end - b.start) / 60_000)}<small>max {show(maxBetweenRecovery)}</small></strong>
           </div>
           {b.until !== undefined
-            ? <div className="period"><span>Recovery rest<small>until {moment(b.until)}</small>
+            ? <div className="period"><span>Recovery rest<small>until {moment(b.until)} UTC</small>
                   {b.minimum > 2160 && <small>After {b.disruptive} night, early or late duties.</small>}</span>
                 <strong className={tooShort(b) ? 'bad' : undefined}>{show((b.until - b.end) / 60_000)}<small>min {show(b.minimum)}</small></strong></div>
-            : <p className="hint">No later duty is known. If more duties follow, the next recovery rest must start by {moment(b.start + maxBetweenRecovery * 60_000)}{b.minimum > 2160 && ` and last at least ${show(b.minimum)}, after ${b.disruptive} night, early or late duties`}.</p>}
+            : <p className="hint">No later duty is known. If more duties follow, the next recovery rest must start by {moment(b.start + maxBetweenRecovery * 60_000)} UTC{b.minimum > 2160 && ` and last at least ${show(b.minimum)}, after ${b.disruptive} night, early or late duties`}.</p>}
         </div>
       ))}
       <div className="rest">
@@ -139,7 +139,7 @@ function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Dut
           <strong>{show(d.flights.reduce((n, f) => n + (blockTime(f.off, f.on) ?? 0), 0))}</strong>
         </div>
       )}
-      {d.reportMissing && <p className="errors">Report time is missing. Counted from {clock(d.start)}, based on your operator values. Add the actual time to the flight.</p>}
+      {d.reportMissing && <p className="errors">Report time is missing. Counted from {clock(d.start)} UTC, based on your operator values. Add the actual time to the flight.</p>}
       <div className="rest">
         {next?.calledFrom === d ? <p className="hint">Ended by call-out. Rest follows the next duty.</p> : <>
           <div className="period">
@@ -149,12 +149,12 @@ function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Dut
           </div>
           {next && d.actualRest !== undefined
             ? <div className="period">
-                <span>Actual rest<small>until {titleOf(next)}, {moment(next.start)}</small>{recovery && <small>Counts as recovery rest.</small>}</span>
+                <span>Actual rest<small>until {titleOf(next)}, {moment(next.start)} UTC</small>{recovery && <small>Counts as recovery rest.</small>}</span>
                 <strong className={short > 0 ? 'bad' : undefined}>
                   {show(d.actualRest)}{short > 0 && <small>{show(short)} short</small>}
                 </strong>
               </div>
-            : <p className="hint">Next duty possible from {moment(d.end + d.requiredRest * 60_000)}.</p>}
+            : <p className="hint">Next duty possible from {moment(d.end + d.requiredRest * 60_000)} UTC.</p>}
         </>}
       </div>
       {d.fdp !== undefined && <button className="wide" onClick={() => setEditing(true)}>Crew and commander’s discretion</button>}
@@ -206,6 +206,7 @@ export function LimitsView({ flights, aircraft, defaults, onOpen, onNew }: {
       {!defaults.homeBase && <p className="errors">Set your home base under More &gt; Defaults. Rest and FDP depend on it.</p>}
       <OperatorNotice defaults={defaults} />
       <Segments label="View" value={view} onChange={setView} items={[['limits', 'Hours'], ['duties', 'Duties and rest']]} />
+      <p className="utc"><strong>All times UTC</strong></p>
       {view === 'limits' && <>
         <h2 className="with-info">Flight time<RuleInfo rule="flightTime" /></h2>
         {cards('flight')}
