@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome } from './limits'
+import { maxFdpAcclimatised, maxFdpInFlightRest, maxFdpUnknown, nightsAtHome, type Duty } from './limits'
 import { formatMinutes } from './model'
 
 const EASA = 'https://www.easa.europa.eu/en/document-library/easy-access-rules/online-publications/easy-access-rules-air-operations'
@@ -21,15 +21,14 @@ interface Table { head: string[]; rows: string[][] }
 interface Rule { title: string; text: string[]; tables?: Table[]; details: string[]; sources: Source[] }
 
 const sectors = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+const reportRanges = ['06:00–13:29', '13:30–13:59', '14:00–14:29', '14:30–14:59', '15:00–15:29', '15:30–15:59', '16:00–16:29', '16:30–16:59',
+  '17:00–04:59', '05:00–05:14', '05:15–05:29', '05:30–05:44', '05:45–05:59']
+const minutesOf = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5))
 /** ORO.FTL.205 (b), Tabelle 2 und 3, aus derselben Berechnung wie die Grenzen. */
 export const fdpTable: Table = {
   head: ['Report', '1–2', ...sectors.slice(1).map(String)],
   rows: [
-    ...['06:00–13:29', '13:30–13:59', '14:00–14:29', '14:30–14:59', '15:00–15:29', '15:30–15:59', '16:00–16:29', '16:30–16:59',
-      '17:00–04:59', '05:00–05:14', '05:15–05:29', '05:30–05:44', '05:45–05:59'].map(range => {
-      const start = Number(range.slice(0, 2)) * 60 + Number(range.slice(3, 5))
-      return [range, ...sectors.map(n => formatMinutes(maxFdpAcclimatised(start, n)))]
-    }),
+    ...reportRanges.map(range => [range, ...sectors.map(n => formatMinutes(maxFdpAcclimatised(minutesOf(range), n)))]),
     ['Unknown state', ...sectors.map(n => n > 8 ? '–' : formatMinutes(maxFdpUnknown(n)))],
   ],
 }
@@ -173,25 +172,63 @@ const rules = {
 } satisfies Record<string, Rule>
 export type RuleKey = keyof typeof rules
 
-function RuleDialog({ rule, onClose }: { rule: Rule; onClose: () => void }) {
+/** Feld einer Tabelle, das für einen bestimmten Dienst gilt. `column` zählt ohne die erste Spalte. */
+interface Mark { row: number; column: number; note: string }
+
+/** Feld der FDP-Tabelle für einen Dienst. Der Hinweis nennt das Ergebnis, wenn Ruhe an Bord oder Standby es ändern. */
+export function fdpMark(d: Duty): Mark | undefined {
+  if (d.maxFdp === undefined || d.reportLocal === undefined) return
+  const unknown = d.acclimatised === 'X'
+  const local = d.reportLocal
+  const row = unknown ? reportRanges.length : reportRanges.findIndex(range => {
+    const [from, to] = [minutesOf(range), minutesOf(range.slice(6))]
+    return from <= to ? local >= from && local <= to : local >= from || local <= to
+  })
+  const count = d.flights.length
+  const column = Math.min(Math.max(count, 2), 10) - 2
+  const report = `${String(Math.floor(local / 60)).padStart(2, '0')}:${String(local % 60).padStart(2, '0')}`
+  const basic = unknown ? maxFdpUnknown(count) : maxFdpAcclimatised(local, count)
+  const reasons = [d.inFlightRest && 'in-flight rest', d.calledFrom && 'standby'].filter(Boolean).join(' and ')
+  return { row, column, note: `This duty: ${unknown ? 'acclimatisation unknown' : `report ${report} in that time zone`}, ${count} sector${count === 1 ? '' : 's'}.` +
+    (reasons && basic !== d.maxFdp ? ` With ${reasons}, the maximum is ${formatMinutes(Math.round(d.maxFdp))} instead of ${formatMinutes(basic)}.` : '') }
+}
+
+function RuleTable({ table: t, label, mark }: { table: Table; label: string; mark?: Mark }) {
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-label={label}>
+      <table>
+        <thead><tr>{t.head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{t.rows.map(([first, ...cells], r) => (
+          <tr key={first}><th scope="row">{first}</th>{cells.map((c, i) => {
+            const marked = mark?.row === r && mark.column === i
+            return <td key={i} className={marked ? 'marked' : undefined} aria-current={marked || undefined}>{c}</td>
+          })}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  )
+}
+
+function RuleDialog({ rule, mark, onClose }: { rule: Rule; mark?: Mark; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   // Sonst springt der Fokus auf den ersten Link und lange Texte öffnen am Ende.
-  useEffect(() => { dialog.current?.showModal(); heading.current?.focus() }, [])
+  useEffect(() => {
+    dialog.current?.showModal()
+    heading.current?.focus()
+    // Ein markiertes Feld weit rechts ist am Handy sonst nicht zu sehen.
+    const cell = dialog.current?.querySelector<HTMLElement>('.marked')
+    const box = cell?.closest('.scroll')
+    if (cell && box) box.scrollLeft = cell.offsetLeft + cell.offsetWidth - box.clientWidth
+  }, [])
   return (
     <dialog ref={dialog} className="sheet rule" aria-labelledby="rule-title" onClose={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div>
         <h2 id="rule-title" ref={heading} tabIndex={-1}>{rule.title}</h2>
         {rule.text.map(t => <p key={t}>{t}</p>)}
-        {rule.tables?.map(t => (
-          <div key={t.head.join()} className="scroll" tabIndex={0} role="region" aria-label={rule.title}>
-            <table>
-              <thead><tr>{t.head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
-              <tbody>{t.rows.map(([first, ...cells]) => <tr key={first}><th scope="row">{first}</th>{cells.map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody>
-            </table>
-          </div>
-        ))}
+        {mark && <p><strong>{mark.note}</strong></p>}
+        {rule.tables?.map(t => <RuleTable key={t.head.join()} table={t} label={rule.title} mark={mark} />)}
         <details><summary>More details</summary>{rule.details.map(t => <p key={t}>{t}</p>)}</details>
         <h3>Read the rule at EASA</h3>
         <ul>{rule.sources.map(x => <li key={x.label}><a href={x.url} target="_blank" rel="noreferrer">{x.label}</a></li>)}</ul>
@@ -203,10 +240,10 @@ function RuleDialog({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 }
 
 /** Kleines (i), das die Regel erklärt. */
-export function RuleInfo({ rule }: { rule: RuleKey }) {
+export function RuleInfo({ rule, mark }: { rule: RuleKey; mark?: Mark }) {
   const [open, setOpen] = useState(false)
   return <>
     <button type="button" className="info" aria-label={`About: ${rules[rule].title}`} onClick={() => setOpen(true)}><span>i</span></button>
-    {open && <RuleDialog rule={rules[rule]} onClose={() => setOpen(false)} />}
+    {open && <RuleDialog rule={rules[rule]} mark={mark} onClose={() => setOpen(false)} />}
   </>
 }

@@ -3,7 +3,7 @@ import { buildDuties, dutyLimits, flightTimeLimits, consecutiveNights, maxBetwee
 import { aircraftKey, blockTime, dutyTypes, facilitiesOf, formatMinutes, operatorValues, showDate, type Aircraft, type Defaults, type Flight } from './model'
 import { loadAirports, type Airports } from './night'
 import { DutyRules } from './DutyRules'
-import { RuleInfo, type RuleKey } from './RuleInfo'
+import { fdpMark, RuleInfo, type RuleKey } from './RuleInfo'
 import { OperatorNotice } from './OperatorValues'
 import { LimitHistory } from './LimitHistory'
 import { Icon, Segments } from './ui'
@@ -42,11 +42,11 @@ const titleOf = (d: Duty) => d.flights.length
   ? [d.flights[0].dep, ...d.flights.map(f => f.arr)].join(' – ')
   : [...new Set(d.entries.map(nameOf))].join(', ')
 
-function Period({ label, rule, from, to, max }: { label: string; rule: RuleKey; from: number; to: number; max?: number }) {
+function Period({ label, rule, mark, from, to, max }: { label: string; rule: RuleKey; mark?: ReturnType<typeof fdpMark>; from: number; to: number; max?: number }) {
   const length = (to - from) / 60_000
   return (
     <div className="period">
-      <span><span className="with-info">{label}<RuleInfo rule={rule} /></span><small>{moment(from)} – {clock(to)}</small></span>
+      <span><span className="with-info">{label}<RuleInfo rule={rule} mark={mark} /></span><small>{moment(from)} – {clock(to)}</small></span>
       <strong className={max !== undefined && length > max ? 'bad' : undefined}>
         {show(length)}{max !== undefined && <small>max {show(max)}</small>}
       </strong>
@@ -121,7 +121,7 @@ function DutyCard({ duty: d, type, next, recovery, nights, onOpen }: { duty: Dut
       {d.calledFrom && <p className="hint">Called out from standby.</p>}
       <Period label={standby ? 'Standby' : 'Duty period'} rule={standby ? 'standby' : 'dutyPeriod'} from={d.start} to={d.end} max={d.kind === 'standby' ? maxStandby : undefined} />
       {d.kind === 'standby' && <p className="hint">Counts as {show((d.end - d.start) / 240_000)} duty time (25 %).</p>}
-      {d.fdpEnd !== undefined && <Period label="Flight duty period" rule="fdp" from={d.start} to={d.fdpEnd} max={max} />}
+      {d.fdpEnd !== undefined && <Period label="Flight duty period" rule="fdp" mark={fdpMark(d)} from={d.start} to={d.fdpEnd} max={max} />}
       {d.maxFdp !== undefined && <p className="hint">{fdpBasis(d)}{rules.extendedFdp && ', extended by commander’s discretion'}.</p>}
       {d.extraPilots > 0 && !d.facility && <p className="hint">Augmented crew. Choose the rest facility to extend the maximum FDP.</p>}
       {over && !rules.extendedFdp && d.fdp! <= d.discretionMax! &&
